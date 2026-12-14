@@ -19,7 +19,7 @@ flutter run --dart-define-from-file=secrets.json
 
 ## GitHub Release APK
 
-Workflow `.github/workflows/flutter-apk-release.yml` tạo APK Android rồi đính kèm vào GitHub Release khi release được publish. Trong GitHub repository, thêm Actions variables `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY`. Sau đó publish một GitHub Release để workflow chạy. Khi mở app, app tự kiểm tra GitHub Releases; nếu có phiên bản mới sẽ hiện nút tải APK.
+Workflow `.github/workflows/flutter-apk-release.yml` tạo GitHub Release và đính kèm APK Android khi push tag có dạng `android-vX.Y.Z`. Các Actions variables `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY` đã được cấu hình trong repository. Khi mở app, app tự kiểm tra GitHub Releases; nếu có phiên bản mới sẽ hiện nút tải APK.
 
 APK dùng debug signing để cài thử qua sideload. Trước khi phát hành công khai/Play Store, cần tạo và lưu keystore ký release ổn định trong GitHub Actions secrets.
 

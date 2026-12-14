@@ -359,7 +359,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
 
   int _compareVersions(String left, String right) {
     List<int> parts(String value) => value
-        .replaceFirst(RegExp(r'^[vV]'), '')
+        .replaceFirst(RegExp(r'^(android-)?[vV]'), '')
         .split(RegExp(r'[.+-]'))
         .map((part) => int.tryParse(part) ?? 0)
         .toList();

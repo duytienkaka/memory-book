@@ -1,8 +1,9 @@
 name: Build Flutter Android APK
 
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - 'android-v*'
 
 permissions:
   contents: write
@@ -26,11 +27,13 @@ jobs:
           flutter build apk --release
           --dart-define=SUPABASE_URL=${{ vars.SUPABASE_URL }}
           --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-      - name: Attach APK to GitHub Release
+      - name: Create GitHub Release and attach APK
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.ref_name }}
+          name: Sổ Kỷ Niệm Android ${{ github.ref_name }}
           files: mobile/build/app/outputs/flutter-apk/app-release.apk
           body: |
-            Android APK: tải `app-release.apk` để cài đặt.
+            Bản Android thử nghiệm. Tải `app-release.apk` về điện thoại để cài đặt.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
