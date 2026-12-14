@@ -1,6 +1,6 @@
 # Sổ Kỷ Niệm — Flutter
 
-Ứng dụng Flutter cho Android và iOS, ưu tiên camera để chụp nhanh, chọn cuốn sổ, và giữ ảnh trong hàng đợi riêng trên điện thoại.
+Ứng dụng Flutter cho Android và iOS, ưu tiên camera để chụp nhanh vào cuốn sổ đã chọn.
 
 ## Chạy app
 
@@ -11,7 +11,9 @@ flutter pub get
 flutter run --dart-define-from-file=secrets.json
 ```
 
-Đăng nhập sử dụng Google OAuth qua Supabase với deep link `sokyniem://auth/callback`. App tải sổ và quyền thành viên từ Supabase, cho nhập mã hoặc quét QR lời mời.
+Đăng nhập sử dụng Google OAuth qua Supabase với deep link `sokyniem://auth/callback`. App tải sổ và quyền thành viên từ Supabase, cho nhập mã hoặc quét QR lời mời. Có thể tạo sổ mới ngay trên điện thoại. Cần chọn sổ trước khi chụp; ảnh được gắn với ngày chụp tại thời điểm hiện tại. Sổ chỉ có quyền xem không thể nhận ảnh mới.
+
+Mục **Cài đặt** hiển thị tài khoản, phiên bản ứng dụng, cho kiểm tra bản cập nhật và đăng xuất.
 
 ## Ảnh và Google Drive
 
