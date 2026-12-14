@@ -1,43 +1,154 @@
 # Sổ Kỷ Niệm
 
-Web tiếng Việt lưu ảnh và ghi chú theo ngày. Mỗi cuốn sổ thuộc một tài khoản. Người nhận mã thấy tên sổ, người mời và quyền truy cập trước khi quyết định. Khi chấp nhận, sổ xuất hiện trong mục **Sổ tham gia** của họ.
+Lưu ảnh và ghi chú theo ngày trong những cuốn sổ riêng tư, rồi mời người khác cùng xem hoặc viết thêm kỷ niệm.
 
-## Chạy trên máy
+## Mục lục
 
-Cần Node.js 22 LTS trở lên và npm. Mở PowerShell trong thư mục dự án.
+- [Giới thiệu](#giới-thiệu)
+- [Tính năng](#tính-năng)
+- [Công nghệ](#công-nghệ)
+- [Chạy dự án trên máy](#chạy-dự-án-trên-máy)
+- [Cấu hình Google Drive](#cấu-hình-google-drive)
+- [Cấu hình Supabase](#cấu-hình-supabase)
+- [Thiết kế và ảnh minh họa](#thiết-kế-và-ảnh-minh-họa)
+- [Thách thức và hướng phát triển](#thách-thức-và-hướng-phát-triển)
+- [Đóng góp](#đóng-góp)
+- [Tham khảo](#tham-khảo)
+- [Giấy phép](#giấy-phép)
 
-    npm ci
-    npm run dev -- --hostname 127.0.0.1 --port 3107
+## Giới thiệu
 
-Mở http://127.0.0.1:3107. Khi chưa đặt biến môi trường Supabase, web tự mở bản minh họa. Có thể tạo sổ, thêm ghi chú và thử **Nhập mã mời** bằng mã **MINHAN26**. Bản minh họa lưu dữ liệu vào IndexedDB của trình duyệt hiện tại. Các sổ tạo tại đây không tự đồng bộ sang tài khoản Supabase.
+Sổ Kỷ Niệm là ứng dụng web tiếng Việt để ghi lại những ngày đáng nhớ bằng ảnh, ghi chú và sticker. Mỗi cuốn sổ thuộc về một chủ sở hữu. Chủ sổ có thể mời người khác tham gia bằng mã mời và cấp quyền chỉ xem hoặc chỉnh sửa. Người được mời chọn chấp nhận hoặc từ chối. Những cuốn sổ đã tham gia xuất hiện riêng trên giá sách của họ.
 
-Chọn biểu tượng bút ở cạnh ngày để sửa ghi chú, thêm ảnh hoặc gỡ ảnh khỏi trang. Khi gỡ ảnh, bản gốc vẫn nằm trong Drive hoặc kho cũ.
+Giao diện lấy cảm hứng từ sổ lưu niệm. Người dùng mở một cuốn sổ, lật theo ngày, trang trí từng trang và xem ảnh lớn trong album. Ảnh có thể được chọn từ Google Drive hoặc tải từ thiết bị vào thư mục Drive đã liên kết.
+
+## Tính năng
+
+- Tạo nhiều sổ, sửa tên và mô tả, chọn bìa và xóa sổ.
+- Thêm, sửa hoặc xóa ngày kỷ niệm cùng ghi chú và ảnh.
+- Chọn chủ đề, sticker, vị trí, kích thước và góc xoay cho từng ngày.
+- Liên kết thư mục Google Drive, chọn ảnh trong đó hoặc tải ảnh từ thiết bị lên Drive.
+- Mời thành viên bằng mã, chấp nhận hoặc từ chối lời mời, đổi quyền, gỡ thành viên hoặc rời sổ.
+- Lật trang bằng điều khiển, thao tác chạm hoặc vuốt. Ảnh trong album giữ nguyên tỉ lệ để xem đầy đủ theo chiều dọc hoặc ngang.
+- Mở bản minh họa trên máy khi chưa cấu hình Supabase. Dữ liệu minh họa được lưu trong IndexedDB của trình duyệt đó và không đồng bộ với tài khoản trực tuyến.
 
 ## Công nghệ
 
-- Next.js App Router, React và TypeScript cùng bộ phiên bản với web Hồ sơ năng lực. Giao diện dùng CSS để dựng cuốn sổ và hiệu ứng lật.
-- Supabase Auth cho tài khoản, PostgreSQL với chính sách theo từng dòng cho sổ và thành viên, Edge Function drive kiểm tra quyền trước khi chuyển ảnh từ Drive cho người xem. Ảnh cũ vẫn được đọc từ Storage hoặc IndexedDB.
-- Khi build, Next.js xuất web tĩnh vào thư mục out. Có thể đưa thư mục đó lên Cloudflare Pages. Đặt các biến NEXT_PUBLIC trong môi trường build.
+- **Next.js App Router**, **React** và **TypeScript** xây dựng ứng dụng web.
+- **CSS** dựng giao diện quyển sổ, chuyển động lật trang và bố cục thích ứng với điện thoại.
+- **Supabase Auth** xử lý tài khoản. **PostgreSQL** lưu sổ, thành viên và các ngày kỷ niệm. Chính sách bảo mật theo từng dòng giới hạn quyền truy cập.
+- **Supabase Edge Function** kiểm tra quyền khi chuyển ảnh Google Drive đến người xem.
+- **Google Drive API** và **Google Picker API** cho phép chọn thư mục, chọn ảnh và tải ảnh lên.
+- **Cloudflare Pages** có thể lưu trữ bản web tĩnh được tạo trong thư mục `out`.
 
-## Kết nối Google Drive trên máy
+Các công nghệ này cho phép xây dựng trải nghiệm web tương tác, lưu dữ liệu trực tuyến có kiểm soát quyền và dùng Google Drive cho tệp ảnh.
 
-1. Trong https://console.cloud.google.com/ tạo dự án riêng, dùng Standard miễn phí, bỏ qua thiết lập thanh toán. Bật Google Drive API và Google Picker API.
-2. Vào Google Auth Platform, cấu hình tên ứng dụng, email hỗ trợ và Audience. Khi thử nghiệm External, thêm tài khoản thử vào Test users. Trong Data Access chọn https://www.googleapis.com/auth/drive.file.
-3. Tạo OAuth client loại Web application, thêm http://127.0.0.1:3107 vào Authorized JavaScript origins. Tạo API key trong cùng dự án, giới hạn Websites là http://127.0.0.1:3107/* và API là Google Picker API.
-4. Sao chép .env.example thành .env.local nếu chưa có. Nhập OAuth Client ID vào NEXT_PUBLIC_GOOGLE_CLIENT_ID và API key vào NEXT_PUBLIC_GOOGLE_PICKER_KEY. Bản trên máy chỉ cần hai giá trị này. Khởi động lại npm run dev theo lệnh trên.
-5. Mở Thêm kỷ niệm hoặc Sửa ngày này, kết nối Google, chọn thư mục rồi chọn ảnh trong đó hoặc tải tệp từ máy. Tệp mới được đưa nguyên bản vào thư mục đã chọn khi bấm lưu. Mỗi lần tối đa 12 ảnh, mỗi tệp từ máy tối đa 25 MB. Khi thử lại sau lỗi, giữ nguyên tệp đã chọn để dùng lại ID tải lên. Nếu đóng cửa sổ khi tải dở, có thể chọn lại các ảnh đã lên Drive qua Picker.
+## Chạy dự án trên máy
 
-Bản trên máy ghi nhớ thư mục theo sổ trong trình duyệt. Sau khi tải lại trang cần kết nối lại để đọc ảnh riêng tư. Người dùng có quyền chỉnh sửa liên kết thư mục của mình trên thiết bị hiện tại. Mỗi người giữ quyền sở hữu ảnh đã thêm. Tệp di chuyển vào thùng rác hoặc bị thu hồi quyền sẽ không hiển thị được. Có thể thu hồi quyền ứng dụng tại https://myaccount.google.com/connections.
+### Yêu cầu
 
-## Kết nối tài khoản thật
+- Node.js 22 trở lên
+- npm
 
-1. Tạo một dự án Supabase riêng cho Sổ Kỷ Niệm. Trong SQL Editor, chạy nội dung các tệp trong supabase/migrations theo thứ tự tên trên dự án mới.
-2. Trong .env.local, bổ sung URL và publishable key từ dự án mới. Khởi động lại dev server sau khi đặt biến.
-3. Trong Authentication, đặt Site URL và danh sách Redirect URLs cho localhost và địa chỉ deploy. SMTP mặc định chỉ gửi email cho địa chỉ thuộc nhóm Supabase. Để đăng ký bằng email ngoài nhóm, cấu hình SMTP riêng.
-4. Đặt secrets trên Supabase Edge Functions gồm APP_ORIGIN (địa chỉ web đúng cả cổng, không có dấu / cuối), GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET và DRIVE_KEY (32 byte ngẫu nhiên mã hóa base64, giữ ổn định vì dùng để mã hóa refresh token). Tạo khóa bằng node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))" trên máy quản trị. Chỉ đặt secret phía máy chủ. Triển khai bằng supabase functions deploy drive --project-ref PROJECT_REF --no-verify-jwt. Hàm tự xác thực JWT qua auth.getUser và kiểm tra quyền đọc ảnh bằng RLS của người gọi. Khi chuyển sang tên miền thật, cập nhật origin Google, giới hạn website của API key và APP_ORIGIN tương ứng.
-5. Chạy npm run build để tạo thư mục out. Khi dùng Cloudflare Pages, đặt lệnh build là npm run build và thư mục đầu ra là out. Khai báo bốn biến môi trường công khai trên môi trường build.
-6. Đăng nhập bằng hai tài khoản, tạo sổ, tải thử ảnh và thử cả hai quyền. Kiểm tra luồng chấp nhận hoặc từ chối từ tài khoản nhận trước khi dùng với ảnh cá nhân.
+### Cài đặt và khởi chạy
 
-Mã mời áp dụng cho một sổ và một quyền cụ thể. Mã trên Supabase hết hạn sau 7 ngày và có thể dùng cho nhiều người. Trang sổ hiện tối đa ba ảnh, các ảnh còn lại có thể xem trong cửa sổ bộ ảnh. Ngày được chọn khi lưu, mặc định là hôm nay theo thiết bị.
+1. Sao chép kho mã về máy và mở terminal tại thư mục dự án.
 
-Bản đầu dùng ảnh minh họa từ Unsplash. Ở chế độ Google OAuth External Testing, có thể phải cấp lại quyền sau 7 ngày. Bản chạy chung cần theo dõi hạn mức egress và số lần gọi Edge Functions của Supabase Free.
+   ```bash
+   git clone https://github.com/duytienkaka/memory-book.git
+   cd memory-book
+   ```
+
+2. Cài các gói phụ thuộc.
+
+   ```bash
+   npm ci
+   ```
+
+3. Khởi chạy máy chủ phát triển.
+
+   ```bash
+   npm run dev -- --hostname 127.0.0.1 --port 3107
+   ```
+
+4. Mở [http://127.0.0.1:3107](http://127.0.0.1:3107).
+
+Khi chưa khai báo cấu hình Supabase, ứng dụng mở chế độ minh họa. Chế độ này hỗ trợ tạo sổ, ghi chú và thử lời mời bằng mã mẫu `MINHAN26`. Dữ liệu chỉ nằm trong trình duyệt hiện tại.
+
+Kiểm tra kiểu TypeScript và tạo bản build bằng các lệnh sau.
+
+```bash
+npm run typecheck
+npm run build
+```
+
+### Biến môi trường
+
+Sao chép `.env.example` thành `.env.local` khi cần cấu hình Google Drive hoặc Supabase.
+
+```dotenv
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=
+NEXT_PUBLIC_GOOGLE_PICKER_KEY=
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+```
+
+Không đưa khóa bí mật phía máy chủ vào biến `NEXT_PUBLIC_*` hoặc commit tệp `.env.local`.
+
+## Cấu hình Google Drive
+
+Để dùng Google Drive trong bản chạy trên máy:
+
+1. Tạo dự án trên [Google Cloud Console](https://console.cloud.google.com/), bật Google Drive API và Google Picker API.
+2. Cấu hình Google Auth Platform. Khi ứng dụng ở chế độ thử nghiệm External, thêm tài khoản Google cần thử vào danh sách người thử nghiệm. Phạm vi Drive dùng trong ứng dụng là `https://www.googleapis.com/auth/drive.file`.
+3. Tạo OAuth Client ID loại Web application, thêm `http://127.0.0.1:3107` vào JavaScript origins.
+4. Tạo API key cho Picker API và giới hạn website ở `http://127.0.0.1:3107/*`.
+5. Điền Client ID vào `NEXT_PUBLIC_GOOGLE_CLIENT_ID` và API key vào `NEXT_PUBLIC_GOOGLE_PICKER_KEY`, rồi khởi động lại máy chủ phát triển.
+
+Trong form thêm hoặc sửa kỷ niệm, kết nối tài khoản Google, chọn thư mục Drive rồi chọn ảnh. Có thể tải ảnh từ thiết bị vào thư mục đã chọn. Mỗi lần chọn tối đa 12 ảnh, mỗi ảnh tải từ thiết bị tối đa 25 MB. Bản trên máy lưu lựa chọn thư mục trong trình duyệt. Tài khoản Google giữ quyền sở hữu ảnh đã tải lên.
+
+## Cấu hình Supabase
+
+Để chạy dịch vụ trực tuyến với tài khoản thật:
+
+1. Tạo dự án Supabase và chạy các tệp trong `supabase/migrations` theo thứ tự tên.
+2. Thêm URL dự án và publishable key vào `.env.local`:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+3. Trong Authentication, đặt Site URL và Redirect URLs cho địa chỉ phát triển và địa chỉ triển khai.
+4. Cấu hình secrets cho Edge Function `drive`: `APP_ORIGIN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` và `DRIVE_KEY`. Giữ ổn định `DRIVE_KEY`, vì khóa này dùng mã hóa refresh token. Không ghi các giá trị bí mật vào README hoặc kho mã.
+5. Triển khai Edge Function bằng Supabase CLI:
+
+   ```bash
+   supabase functions deploy drive --project-ref PROJECT_REF --no-verify-jwt
+   ```
+
+6. Chạy `npm run build`. Khi triển khai bản tĩnh lên Cloudflare Pages, dùng thư mục đầu ra `out` và khai báo các biến môi trường công khai trong phần cấu hình build.
+
+Sau khi cấu hình, thử đăng nhập, tạo sổ, thêm ảnh và kiểm tra quyền xem/chỉnh sửa bằng các tài khoản riêng. SMTP mặc định của Supabase có giới hạn gửi email cho một số địa chỉ. Cần cấu hình SMTP riêng nếu muốn gửi thư xác thực rộng hơn.
+
+## Thiết kế và ảnh minh họa
+
+Trang chính mô phỏng phòng đọc hoạt hình với tủ sách và sổ có thể kéo ra mở. Bên trong là trang giấy ghi chú, ảnh, sticker và chuyển động lật trang. Các tệp ảnh minh họa ban đầu được lưu trong `public/demo`. Phong cảnh phòng đọc được lưu ở `public/reading-landscape.webp`; hình nền sticker nằm trong `public/wallpaper`.
+
+## Thách thức và hướng phát triển
+
+Một thách thức chính là giữ trải nghiệm album và hiệu ứng lật trang mượt trên màn hình nhỏ trong khi ảnh có nhiều tỷ lệ khác nhau. Ứng dụng xử lý ảnh theo khung hiển thị, giữ nguyên tỷ lệ trong album và hỗ trợ chạm, vuốt cùng điều khiển bàn phím.
+
+Hướng phát triển tiếp theo có thể gồm ứng dụng di động, chụp ảnh trực tiếp vào dòng thời gian, tùy chọn xuất hoặc sao lưu sổ, và thêm kiểm thử tự động cho luồng Google Drive cùng quyền thành viên.
+
+## Đóng góp
+
+Hiện kho mã chưa có quy trình đóng góp riêng. Nếu muốn đề xuất thay đổi, hãy mở issue để mô tả mục tiêu và phạm vi, sau đó gửi pull request kèm hướng dẫn kiểm tra. Không gửi thông tin đăng nhập, khóa API hoặc dữ liệu riêng tư trong issue hay pull request.
+
+## Tham khảo
+
+- [Next.js](https://nextjs.org/docs)
+- [Supabase](https://supabase.com/docs)
+- [Google Drive API](https://developers.google.com/drive/api/guides/about-sdk)
+- [Google Picker API](https://developers.google.com/picker)
+- [Cloudflare Pages](https://developers.cloudflare.com/pages/)
+
+## Giấy phép
+
+Kho mã hiện chưa có tệp giấy phép. Vui lòng liên hệ chủ dự án trước khi sử dụng lại hoặc phân phối mã nguồn.
