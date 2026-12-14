@@ -804,7 +804,7 @@ export function Journal() {
           </div>
           <div className="book-header" id="reader-book-info" data-expanded={showBookInfo}>
             <div>
-              <div className="book-meta"><LockKeyhole size={14} /> {book.role === "owner" ? "Sổ cá nhân" : roles[book.role]} <span aria-hidden="true" /> {entries.length} ngày kỷ niệm</div>
+              <div className="book-meta" data-access={book.role !== "owner" ? roles[book.role] : undefined}><LockKeyhole size={14} /> {book.role === "owner" ? "Sổ cá nhân" : roles[book.role]}{book.role !== "owner" && book.owner ? <> <span aria-hidden="true" /> Từ {book.owner}</> : null} <span aria-hidden="true" /> {entries.length} ngày kỷ niệm</div>
               <div className="book-title-row">
                 <h1>{book.title}</h1>
 
@@ -1152,8 +1152,9 @@ export function Journal() {
             onTouchStart={(event) => { const t = event.touches[0]; swipe.current = event.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null; }}
             onTouchCancel={() => { swipe.current = null; }}
             onTouchEnd={(event) => finishSwipe(event, (step) => setAlbumIndex((i) => Math.max(0, Math.min(entry.photos.length - 1, i + step))))}>
-            <div className="album-print" key={albumPhoto.id}><Picture photo={albumPhoto} alt={"Ảnh " + (albumIndex + 1) + " trong bộ ảnh"} /></div>
+            <div className="album-print" key={albumPhoto.id}><div className="album-print" key={albumPhoto.id}><Picture photo={albumPhoto} alt={"Ảnh " + (albumIndex + 1) + " trong bộ ảnh"} /></div></div>
           </div>
+          {entry.photos.length > 1 && <p className="album-swipe-tip">Vuốt ảnh để lật trang</p>}
           <div className="album-nav">
             <button className="icon-button" aria-label="Ảnh trước" disabled={albumIndex === 0} onClick={() => setAlbumIndex((i) => i - 1)}><ArrowLeft size={21} /></button>
             <span aria-live="polite">{albumIndex + 1} / {entry.photos.length}</span>

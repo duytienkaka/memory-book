@@ -636,3 +636,20 @@
   .album-dialog .album-nav { gap: 17px; }
   .album-swipe-tip { display: block; text-align: center; font-size: 12px; color: #635d50; margin: 4px 0 0; }
 }
+@media (min-width: 821px) {
+  .reader-workspace .reading-desk .binding { min-height: 360px; }
+  .reader-workspace .paper-left .note { overflow: auto; }
+  .reader-workspace .paper-right .strip .photo-button img { object-fit: contain; background: #f3eee4; }
+}
+@media (max-width: 820px) {
+  .room-book-meta { display: none; }
+  .reader-workspace .book-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .reader-workspace .book-meta span[aria-hidden] { display: none; }
+  .reader-workspace .book-meta::before {
+    content: ""; display: inline-block; padding: 3px 8px; border-radius: 12px;
+    background: #f8e3d2; color: #754c40; font-size: 11px;
+  }
+  .reader-workspace .book-header .book-meta { font-size: 0; }
+  .reader-workspace .book-meta::before { content: attr(data-access); }
+}
+.reader-workspace .book-meta[data-access]::before { content: attr(data-access); }
