@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -560,8 +561,10 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                   Icons.system_update_alt_rounded,
                   color: green,
                 ),
-                title: const Text('Kiểm tra cập nhật'),
-                subtitle: Text('Phiên bản ${info.version}'),
+                title: const Text('Cập nhật ứng dụng'),
+                subtitle: Text(
+                  'Phiên bản ${info.version} · Tải APK và mở cài đặt',
+                ),
                 onTap: () {
                   Navigator.pop(context);
                   unawaited(_checkForRelease(manual: true));
@@ -747,7 +750,9 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
             style: TextStyle(color: ink, fontWeight: FontWeight.w800),
           ),
           content: Text(
-            'Phiên bản $tag đã sẵn sàng. Mở trang tải để cập nhật ứng dụng.',
+            Platform.isAndroid
+                ? 'Phiên bản $tag đã sẵn sàng. App sẽ tải APK rồi mở trình cài đặt Android.'
+                : 'Phiên bản $tag đã sẵn sàng. Mở trang phát hành để cập nhật ứng dụng.',
             style: const TextStyle(height: 1.5),
           ),
           actions: [
@@ -758,11 +763,18 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
             FilledButton(
               onPressed: () {
                 Navigator.pop(context);
-                unawaited(
-                  launchUrl(destination, mode: LaunchMode.externalApplication),
-                );
+                if (Platform.isAndroid) {
+                  unawaited(_downloadAndInstall(destination, tag));
+                } else {
+                  unawaited(
+                    launchUrl(
+                      destination,
+                      mode: LaunchMode.externalApplication,
+                    ),
+                  );
+                }
               },
-              child: const Text('Tải bản mới'),
+              child: Text(Platform.isAndroid ? 'Tải và cài đặt' : 'Mở bản mới'),
             ),
           ],
         ),
@@ -771,6 +783,88 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
       if (manual && mounted) {
         _toast('Chưa kiểm tra được cập nhật. Thử lại sau.');
       }
+    }
+  }
+
+  Future<void> _downloadAndInstall(Uri source, String version) async {
+    final progress = ValueNotifier<double?>(null);
+    final rootNavigator = Navigator.of(context, rootNavigator: true);
+    final progressDialog = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return ValueListenableBuilder<double?>(
+          valueListenable: progress,
+          builder: (context, value, _) => AlertDialog(
+            backgroundColor: paper,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(value: value, color: green),
+                const SizedBox(height: 18),
+                Text(
+                  value == null
+                      ? 'Đang tải bản $version…'
+                      : 'Đang tải bản $version… ${(value * 100).round()}%',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    final client = http.Client();
+    IOSink? sink;
+    try {
+      final request = http.Request('GET', source);
+      request.headers['Accept'] = 'application/octet-stream';
+      final response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) {
+        throw HttpException('Tải APK thất bại (${response.statusCode}).');
+      }
+      final directory = await getTemporaryDirectory();
+      final apk = File(path.join(directory.path, 'sokyniem-update.apk'));
+      sink = apk.openWrite();
+      final total = response.contentLength ?? 0;
+      var received = 0;
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 60),
+      )) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0) progress.value = received / total;
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      if (received == 0 || !await apk.exists()) {
+        throw const FileSystemException('APK tải về rỗng.');
+      }
+      if (rootNavigator.mounted) rootNavigator.pop();
+      await progressDialog;
+      if (!mounted) return;
+      final result = await OpenFilex.open(apk.path);
+      if (result.type != ResultType.done) {
+        throw StateError(result.message);
+      }
+      _toast('Android sẽ yêu cầu bạn xác nhận cài đặt bản cập nhật.');
+    } catch (_) {
+      await sink?.close();
+      if (rootNavigator.mounted) rootNavigator.pop();
+      if (mounted) _toast('Chưa tải hoặc mở được APK. Hãy thử lại sau.');
+    } finally {
+      client.close();
+      progress.dispose();
     }
   }
 

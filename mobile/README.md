@@ -13,7 +13,7 @@ flutter run --dart-define-from-file=secrets.json
 
 Đăng nhập sử dụng Google OAuth qua Supabase với deep link `sokyniem://auth/callback`. App tải sổ và quyền thành viên từ Supabase, cho nhập mã hoặc quét QR lời mời. Có thể tạo sổ mới ngay trên điện thoại. Cần chọn sổ trước khi chụp; ảnh được gắn với ngày chụp tại thời điểm hiện tại. Sổ chỉ có quyền xem không thể nhận ảnh mới.
 
-Mục **Cài đặt** hiển thị tài khoản, phiên bản ứng dụng, cho kiểm tra bản cập nhật và đăng xuất.
+Mục **Cài đặt** hiển thị tài khoản, phiên bản ứng dụng, cho kiểm tra bản cập nhật và đăng xuất. Trên Android, bản mới được tải ngay trong app rồi chuyển sang trình cài đặt của hệ thống; Android vẫn yêu cầu xác nhận cài đặt và có thể yêu cầu bật quyền cài ứng dụng từ nguồn này.
 
 ## Ảnh và Google Drive
 
