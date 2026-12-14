@@ -1,0 +1,38 @@
+name: Build Android APK release
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Build installable Android APK
+        run: npx eas-cli build --platform android --profile preview --non-interactive --wait --json > eas-build.json
+        env:
+          EAS_ACCESS_TOKEN: ${{ secrets.EAS_ACCESS_TOKEN }}
+          EXPO_PUBLIC_EAS_PROJECT_ID: ${{ vars.EXPO_PUBLIC_EAS_PROJECT_ID }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      - name: Download APK artifact
+        shell: bash
+        run: |
+          node -e 'const fs=require("fs");const value=JSON.parse(fs.readFileSync("eas-build.json","utf8"));const build=Array.isArray(value)?value[value.length-1]:value;const url=build?.artifacts?.buildUrl??build?.build?.artifacts?.buildUrl;if(!url)throw new Error("EAS did not return an APK URL");fs.writeFileSync("apk-url.txt",url);'
+          curl --fail --location "$(cat apk-url.txt)" --output SoKyNiem-Android.apk
+      - name: Attach APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: mobile/SoKyNiem-Android.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -17,10 +17,10 @@
 
 ## Cập nhật từ GitHub Release
 
-Workflow `/.github/workflows/mobile-release-update.yml` phát hành JavaScript update lên Expo EAS khi GitHub Release được publish. Trước khi dùng:
+Khi GitHub Release được publish, `/.github/workflows/mobile-apk-release.yml` tạo APK Android và đính kèm vào Release; `/.github/workflows/mobile-release-update.yml` phát hành JavaScript update lên Expo EAS. Trước khi dùng:
 
 1. Tạo project EAS trong `mobile` bằng `npx eas-cli init` và tạo build Android/iOS có channel `production` (`npx eas-cli build --profile production --platform all`).
 2. Trong GitHub repository, thêm Actions secret `EAS_ACCESS_TOKEN` và repository variables `EXPO_PUBLIC_EAS_PROJECT_ID`, `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
-3. Tạo GitHub Release sau khi cập nhật mã. Điện thoại sẽ nhận OTA update khi mở app có internet.
+3. Tạo GitHub Release sau khi cập nhật mã. Workflow sẽ đính kèm APK; điện thoại đã cài app sẽ nhận OTA update tương thích khi mở app có internet.
 
 OTA chỉ áp dụng thay đổi JavaScript/assets tương thích với binary đã cài. Khi đổi native permissions, plugin hoặc thư viện native, cần tạo và cài build mới.
