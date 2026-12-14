@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Sổ Kỷ Niệm",
+    "slug": "so-ky-niem",
+    "scheme": "sokyniem",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "plugins": [
+      ["expo-camera", { "cameraPermission": "Cho phép Sổ Kỷ Niệm chụp khoảnh khắc để lưu vào sổ." }],
+      "expo-router",
+      "expo-updates"
+    ],
+    "experiments": { "typedRoutes": true },
+    "runtimeVersion": { "policy": "appVersion" },
+    "android": { "package": "vn.sokyniem.app" },
+    "ios": { "bundleIdentifier": "vn.sokyniem.app", "supportsTablet": false }
+  }
+}
