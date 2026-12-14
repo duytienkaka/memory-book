@@ -1,0 +1,82 @@
+:root {
+  --landscape: url("/reading-landscape.webp");
+  --linen: repeating-linear-gradient(0deg, transparent 0 3px, #6b62350a 3px 4px),
+    repeating-linear-gradient(90deg, transparent 0 3px, #fffaf02b 3px 4px);
+}
+
+body, .shell {
+  background: var(--linen), linear-gradient(120deg, #faf3e3, #ece9d6 70%, #d9dfc9);
+}
+.shell .topbar {
+  background: var(--linen), #faf3e4;
+  border-bottom-color: #c7bea6;
+}
+.shell .welcome {
+  background: linear-gradient(90deg, #fcf5e6 0%, #fcf5e6ee 26%, #fcf5e600 68%),
+    var(--landscape) center bottom / cover no-repeat, #f5ebd6;
+}
+.reading-room {
+  --floor-inset: clamp(34px, 5vh, 62px);
+  align-items: end;
+  padding-bottom: var(--floor-inset);
+  background: radial-gradient(ellipse at 17% 44%, #fff8dbb0, transparent 51%),
+    repeating-linear-gradient(90deg, transparent 0 21px, #786c4920 21px 22px, #fff9e770 22px 24px, transparent 24px 46px),
+    var(--linen), linear-gradient(110deg, #ece4c9, #dcd8bf 68%, #c6c5ab);
+}
+.reading-room .room-layout { align-items: end; }
+.reading-room .room-window {
+  background: linear-gradient(125deg, #fff9df38, transparent 55%),
+    var(--landscape) 73% bottom / auto 104% no-repeat, #f5ebd6;
+}
+.room-furniture::before, .reading-room .room-cabinet::before {
+  content: "";
+  position: absolute;
+  inset: auto -3% -9px 3%;
+  height: 18px;
+  background: radial-gradient(ellipse, #49382460, transparent 71%);
+  pointer-events: none;
+  z-index: -1;
+}
+.reading-room::before {
+  inset: auto 0 0;
+  height: calc(var(--floor-inset) + 36px);
+  border-color: #b8966c;
+  background: linear-gradient(#6b513746, transparent 24px),
+    repeating-linear-gradient(0deg, #79522f55 0 1px, transparent 2px 24px),
+    repeating-linear-gradient(102deg, transparent 0 123px, #8b6b4538 124px 125px),
+    repeating-linear-gradient(2deg, transparent 0 6px, #80592f12 7px 8px),
+    linear-gradient(110deg, #e6c799, #c99f72);
+}
+.reader-workspace {
+  background: linear-gradient(180deg, #f9f2e4 0, #faf5eac9 60%, #f9f2e48a),
+    var(--landscape) center bottom / 100% auto no-repeat;
+}
+.reader-workspace .reading-desk {
+  background: var(--linen), radial-gradient(ellipse at 20% 0, #658273, #36594d 70%, #294a42);
+  border-color: #506858;
+  box-shadow: inset 0 0 0 3px #fff4d72b, 0 9px 19px -12px #203e33;
+}
+body:has(.privacy-page) {
+  background: linear-gradient(#fbf5e6cc, #fbf5e6a6), var(--landscape) center bottom / cover no-repeat;
+}
+.privacy-page {
+  background: var(--linen), #fffaee;
+  box-shadow: 0 0 38px #50493419;
+}
+@media (max-width: 720px) {
+  .shell .welcome {
+    background: linear-gradient(#fcf5e6 2%, #fcf5e6ec 36%, transparent 78%),
+      var(--landscape) 70% bottom / auto 85% no-repeat, #f5ebd6;
+  }
+  .reading-room { padding-inline: 12px; }
+  .reading-room .room-layout {
+    grid-template-columns: minmax(72px, .31fr) minmax(0, 1fr);
+    gap: 0 8px;
+  }
+  .reading-room .room-intro { display: contents; }
+  .reading-room .room-intro h1, .reading-room .room-intro p,
+  .reading-room .room-intro .button { grid-column: 1 / -1; }
+  .reading-room .room-intro .button { margin-bottom: 18px; }
+  .reading-room .room-furniture { grid-area: 4 / 1; height: clamp(142px, 37vw, 220px); }
+  .reading-room .room-cabinet { grid-area: 4 / 2; }
+}
