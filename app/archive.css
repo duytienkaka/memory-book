@@ -195,6 +195,12 @@
 }
 .archive-timeline-details small { color: #4d6256; font-size: 11px; line-height: 1.2; }
 .archive-dates button:is(:hover, :focus-visible, [aria-current]) .archive-timeline-details { opacity: 1; visibility: visible; }
+.archive-dates button:not([aria-current]):is(:hover, :focus-visible) .archive-timeline-dot {
+  background: var(--archive-mustard); border-color: #805729; box-shadow: 0 0 0 3px #f1dfbf;
+}
+.archive-dates button:not([aria-current]):is(:hover, :focus-visible) .archive-timeline-details {
+  background: #fffaec; border-color: #dbc39b;
+}
 .reader-workspace .reading-desk .page-step, .reader-workspace .reading-desk .page-jump { color: var(--archive-ink); border-color: #bebcad; background: #fbf9ef; }
 @media (min-width: 1050px) {
   .reader-workspace .reading-desk .notebook .binding { min-height: min(57svh, 560px); }
@@ -214,6 +220,7 @@
   .archive-dates button { display: flex; flex-direction: column; gap: 4px; width: 90px; padding: 7px 5px 3px; height: auto; min-height: 54px; }
   .archive-timeline-label { display: grid; justify-items: center; padding: 0; height: auto; min-height: 14px; }
   .archive-timeline-details { display: block; position: static; padding: 0; border: 0; background: transparent; }
+  .archive-dates button:not([aria-current]):is(:hover, :focus-visible) .archive-timeline-details { background: transparent; }
   .archive-timeline-details strong { display: none; }
   .archive-timeline-label strong { font-size: 11px; }
   .archive-timeline-details small { font-size: 10px; white-space: nowrap; }
