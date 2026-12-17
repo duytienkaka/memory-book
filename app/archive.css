@@ -17,6 +17,15 @@
 .shell .brand { letter-spacing: -.025em; }
 .shell .brand-icon { background: var(--archive-ink); color: var(--archive-mustard); border: 0; box-shadow: none; border-radius: 9px; }
 .shell .top-actions .invite-code-button { background: transparent; color: var(--archive-ink); }
+.top-actions .account-button { min-width: 0; max-width: min(38vw, 320px); }
+.account-button > svg { flex: none; }
+.account-button > span { overflow: hidden; text-overflow: ellipsis; }
+.account-button .account-nickname { display: none; }
+@media (max-width: 570px) {
+  .topbar:has(.account-button) .top-actions { flex-wrap: nowrap; }
+  .account-button .account-email { display: none; }
+  .account-button .account-nickname { display: inline; }
+}
 .button.primary { border-radius: 10px; }
 .shell .button:focus-visible, .room-book:focus-visible, .archive-dates button:focus-visible { outline: 2px solid #ae6b32; outline-offset: 3px; }
 

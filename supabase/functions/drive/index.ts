@@ -53,7 +53,7 @@ class DriveProblem extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
 
-async function driveHeaders(owner: string, account: string) {
+async function refreshDriveToken(owner: string, account: string) {
   const { data, error } = await db.from("drive_connections").select("credential")
     .eq("user_id", owner).eq("account", account).single();
   if (error || !data) throw new DriveProblem("Chủ sổ cần kết nối lại Google Drive.", 409);
@@ -64,10 +64,15 @@ async function driveHeaders(owner: string, account: string) {
   const oauth = account.startsWith("auth_") ? authGoogleClient
     : account.startsWith("public_") ? publicClient : localClient;
   if (!oauth) throw new Error("Missing OAuth client");
+  return googleToken(oauth, { grant_type: "refresh_token", refresh_token: new TextDecoder().decode(plaintext) });
+}
+
+async function driveHeaders(owner: string, account: string) {
   try {
-    const tokens = await googleToken(oauth, { grant_type: "refresh_token", refresh_token: new TextDecoder().decode(plaintext) });
+    const tokens = await refreshDriveToken(owner, account);
     return { Authorization: "Bearer " + tokens.access_token };
-  } catch {
+  } catch (error) {
+    if (error instanceof DriveProblem) throw error;
     throw new DriveProblem("Không kết nối được Drive của chủ sổ. Hãy thử lại hoặc nhờ chủ sổ kết nối lại.", 409);
   }
 }
@@ -115,6 +120,29 @@ async function createReservedFolder(id: string, name: string, headers: Record<st
   throw new DriveProblem("Chưa tạo được thư mục. Hãy kiểm tra kết nối và dung lượng Google Drive.", 502);
 }
 
+async function singleLoginDriveAccount(owner: string) {
+  const grants = await db.from("drive_connections").select("account")
+    .eq("user_id", owner).like("account", "auth\\_%").limit(2);
+  if (grants.error) throw grants.error;
+  return grants.data.length === 1 ? grants.data[0].account as string : undefined;
+}
+
+async function driveStatus(owner: string) {
+  const { data, error } = await db.from("drive_home_folders").select("account").eq("owner_id", owner).maybeSingle();
+  if (error) throw error;
+  const account = data?.account ?? await singleLoginDriveAccount(owner);
+  if (!account) return "unlinked";
+  try {
+    const tokens = await refreshDriveToken(owner, account);
+    if (typeof tokens.access_token !== "string" || !tokens.access_token) throw new Error("Missing access token");
+    if (typeof tokens.scope === "string" && !tokens.scope.split(/\s+/).includes(driveFileScope)) return "reauthorize";
+    return "linked";
+  } catch (error) {
+    if (error instanceof GoogleTokenError && error.code === "invalid_grant") return "reauthorize";
+    throw error;
+  }
+}
+
 async function ensureHome(owner: string, account?: string, authorized?: Record<string, string>) {
   const lookup = () => db.from("drive_home_folders").select("account,folder_id").eq("owner_id", owner).maybeSingle();
   let { data: home, error } = await lookup();
@@ -122,13 +150,7 @@ async function ensureHome(owner: string, account?: string, authorized?: Record<s
   if (home && account && home.account !== account) {
     throw new DriveProblem("Hãy cấp quyền bằng đúng tài khoản Google đã liên kết với Sổ Kỷ Niệm.", 409);
   }
-  let selectedAccount = home?.account ?? account;
-  if (!selectedAccount) {
-    const grants = await db.from("drive_connections").select("account")
-      .eq("user_id", owner).like("account", "auth\\_%").limit(2);
-    if (grants.error) throw grants.error;
-    if (grants.data.length === 1) selectedAccount = grants.data[0].account;
-  }
+  const selectedAccount = home?.account ?? account ?? await singleLoginDriveAccount(owner);
   if (!selectedAccount) throw new DriveProblem("Chủ sổ cần cấp quyền Google Drive trong Cài đặt.", 409);
   const headers = authorized ?? await driveHeaders(owner, selectedAccount);
   if (!home) {
@@ -330,13 +352,20 @@ async function uploadBookPhoto(request: Request, args: URLSearchParams, actor: s
   return { photoId };
 }
 
+class GoogleTokenError extends Error {
+  constructor(readonly code: unknown) { super("Google OAuth token request failed"); }
+}
+
 async function googleToken(client: GoogleClient, params: Record<string, string>) {
   const result = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", body: new URLSearchParams({
       client_id: client.id, client_secret: client.secret, ...params,
     }),
   });
-  if (!result.ok) throw new Error("Drive authorization expired");
+  if (!result.ok) {
+    const payload = await result.json().catch(() => null);
+    throw new GoogleTokenError(payload?.error);
+  }
   return await result.json();
 }
 
@@ -363,10 +392,11 @@ Deno.serve(async request => {
   const upload = args.get("action") === "upload";
   const nativePhoto = args.get("action") === "photo";
   const authorizeDrive = args.get("action") === "login-drive";
+  const checkDrive = args.get("action") === "drive-status";
   const provisionBook = args.get("action") === "book-folder";
   const origin = request.headers.get("origin");
   const client = clients.find(candidate => candidate.origin === origin);
-  if (!client && (origin || (!upload && !nativePhoto && !authorizeDrive && !provisionBook))) return new Response(null, { status: 403 });
+  if (!client && (origin || (!upload && !nativePhoto && !authorizeDrive && !provisionBook && !checkDrive))) return new Response(null, { status: 403 });
   const cors = client ? { ...corsHeaders, "Access-Control-Allow-Origin": client.origin } : corsHeaders;
   if (request.method === "OPTIONS") return new Response(null, { headers: cors });
   if (request.method !== "POST") return new Response(null, { status: 405, headers: cors });
@@ -377,6 +407,7 @@ Deno.serve(async request => {
     });
     const { data: { user } } = await caller.auth.getUser(authorization.replace(/^Bearer /i, ""));
     if (!user) return new Response(null, { status: 401, headers: cors });
+    if (checkDrive) return Response.json({ status: await driveStatus(user.id) }, { headers: cors });
     if (authorizeDrive) {
       const { refreshToken } = await request.json();
       if (typeof refreshToken !== "string" || !refreshToken || refreshToken.length > 4096) {
@@ -446,6 +477,7 @@ Deno.serve(async request => {
     if (error instanceof DriveProblem) {
       return Response.json({ error: error.message }, { status: error.status, headers: cors });
     }
+    if (checkDrive) return Response.json({ error: "Chưa kiểm tra được quyền Drive." }, { status: 502, headers: cors });
     return Response.json({ error: "Không truy cập được ảnh hoặc tài khoản Drive." }, { status: 403, headers: cors });
   }
 });

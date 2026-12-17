@@ -96,6 +96,14 @@ export async function registerGoogleDrive(session: AuthSession) {
   await bookDriveRequest(JSON.stringify({ refreshToken: session.provider_refresh_token }), "application/json", "?action=login-drive", session);
 }
 
+export type DriveStatus = "linked" | "unlinked" | "reauthorize";
+
+export async function getDriveStatus(): Promise<DriveStatus> {
+  const { status } = await bookDriveRequest("{}", "application/json", "?action=drive-status");
+  if (status === "linked" || status === "unlinked" || status === "reauthorize") return status;
+  throw new Error("Chưa kiểm tra được quyền Drive.");
+}
+
 export async function ensureBookDriveFolder(bookId: string): Promise<string> {
   const result = await bookDriveRequest(JSON.stringify({ bookId }), "application/json", "?action=book-folder");
   return result.name;

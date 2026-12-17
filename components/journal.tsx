@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookHeart, BookOpen, CircleAlert, Clock3, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FolderOpen, Image as ImageIcon, LibraryBig, LoaderCircle, LockKeyhole, LogOut, MailOpen, NotebookTabs, Pencil, Plus, Trash2, Upload, UserRound, UserRoundPlus, UsersRound, X, RotateCw } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { answerCloudInvite, cloud, hasCloud, cloudBookMembers, cloudBooks, cloudEntries, createCloudBook, deleteCloudBook, deleteCloudEntry, leaveCloudBook, makeCloudInvite, manageCloudBookMember, peekCloudInvite, saveCloudBookDriveEntry, saveCloudEntry, saveCloudStickers, signInWithGoogle, signedPhoto, updateCloudBook, updateCloudBookCover } from "../lib/cloud";
-import { bookDriveFolder, connect, connected, disconnect, driveImage, ensureBookDriveFolder, imageTypes, prepareGoogle, registerGoogleDrive, uploadBookPhoto } from "../lib/drive";
+import { bookDriveFolder, connect, connected, disconnect, driveImage, ensureBookDriveFolder, getDriveStatus, imageTypes, prepareGoogle, registerGoogleDrive, uploadBookPhoto, type DriveStatus } from "../lib/drive";
 import { changeDemo, readDemo } from "../lib/local";
 import { bookCoverColors, dateLabel, demoInvitation, entryDecoration, initialDemo, isBookCoverColor, isEntryTheme, joinDemo, localDay, stickerNames, stickerTransform, type Book, type BookCoverColor, type BookMember, type Entry, type EntryDecoration as Decoration, type Invitation, type Photo, type StickerCorner } from "../lib/model";
 import { Sticker, ThemeStamps } from "./theme-stamps";
@@ -39,6 +39,13 @@ function ReaderSkeleton({ label }: { label: string }) {
 }
 
 const roles = { owner: "Chủ sổ", viewer: "Chỉ xem", editor: "Có thể chỉnh sửa" };
+const driveStatusLabels = {
+  checking: "Đang kiểm tra quyền…",
+  linked: "Đã cấp quyền",
+  unlinked: "Chưa cấp quyền",
+  reauthorize: "Cần cấp lại quyền",
+  error: "Chưa kiểm tra được quyền",
+};
 const shortMonth = (day: string) => "Tháng " + Number(day.slice(5, 7));
 const errorText = (error: unknown) => typeof error === "object" && error && "message" in error ? String(error.message) : "Có lỗi xảy ra. Vui lòng thử lại.";
 
@@ -118,6 +125,8 @@ export function Journal() {
   const [transfer, setTransfer] = useState<"upload" | "save" | null>(null);
   const [busy, setBusy] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [drivePermission, setDrivePermission] = useState<DriveStatus | "checking" | "error">("checking");
+  const [driveStatusAttempt, setDriveStatusAttempt] = useState(0);
   const [ready, setReady] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -230,7 +239,6 @@ export function Journal() {
         });
         driveRegistration.current = { userId: session.user.id, token, done };
       }
-      if (event === "SIGNED_IN" && session) setPanel((current) => current === "account" ? null : current);
       setReady(true);
       if (!session) setBooksLoading(false);
       if (event === "SIGNED_OUT") {
@@ -244,6 +252,26 @@ export function Journal() {
     });
     return () => data.subscription.unsubscribe();
   }, []);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (panel !== "account" || !userId) return;
+    let current = true;
+    setDrivePermission("checking");
+    async function checkPermission() {
+      const registration = driveRegistration.current;
+      if (registration && registration.userId === userId) await registration.done;
+      if (!current) return;
+      try {
+        const status = await getDriveStatus();
+        if (current) setDrivePermission(status);
+      } catch {
+        if (current) setDrivePermission("error");
+      }
+    }
+    void checkPermission();
+    return () => { current = false; };
+  }, [panel, userId, driveStatusAttempt]);
 
   const refresh = useCallback(async (account: User) => {
     const list = await cloudBooks(account);
@@ -390,6 +418,7 @@ export function Journal() {
       setCoverColor(book.coverColor ?? "fern");
       setCoverImage(undefined);
     }
+    if (next === "account") setDrivePermission("checking");
     setRemovingMember(undefined);
     if (next === "members") {
       setMembers(null);
@@ -811,6 +840,7 @@ export function Journal() {
 
   if (!mounted || !ready) return <main className="app-boot"><ReaderSkeleton label="Đang mở Sổ Kỷ Niệm" /></main>;
   const PanelIcon = panel ? panelIcons[panel] : null;
+  const accountEmail = user?.email ?? "Tài khoản Google";
   return <div className="shell">
     <a className="skip-link" href="#main-content">Đến nội dung</a>
     <header className="topbar">
@@ -819,8 +849,11 @@ export function Journal() {
         {legacyLocalDrivePhotos && !connected() &&
           <button className="button outline" disabled={busy} onClick={() => void linkDrive().catch(error => notify(errorText(error), "error"))}>Kết nối Drive</button>}
         {!signedOut && <button className="button quiet invite-code-button" disabled={!allowed} onClick={() => open("join")}><MailOpen size={16} /> <span>Nhập mã mời</span></button>}
-        {cloud && user ? <button className="button outline account-button" onClick={() => open("account")}>
-          <UserRound size={17} /> Tài khoản
+        {cloud && user ? <button className="button outline account-button" title={accountEmail}
+          aria-label={`Tài khoản Google · ${accountEmail}`} onClick={() => open("account")}>
+          <UserRound size={17} aria-hidden="true" />
+          <span className="account-email">{accountEmail}</span>
+          <span className="account-nickname">{accountEmail.split("@")[0]}</span>
         </button> : hasCloud && <button className={cloud ? "button primary" : "button quiet"}
           disabled={signingIn} onClick={() => void googleLogin()}>{signInLabel}</button>}
       </div>
@@ -1222,8 +1255,17 @@ export function Journal() {
           <button className="button primary" disabled={busy}>Kiểm tra mã</button>
         </form>)}
         {panel === "account" && user && <div className="invite-result">
-          <div className="account-card"><UserRound size={22} aria-hidden="true" /><div><small>Email</small><p>{user.email}</p></div></div>
-          <button className="button outline" type="button" disabled={signingIn} onClick={() => void googleLogin()}>Cấp quyền Google Drive</button>
+          <div className="account-card"><UserRound size={22} aria-hidden="true" /><div><small>Tài khoản Google</small><p>{accountEmail}</p></div></div>
+          <div className="drive-current" role="status">
+            {drivePermission === "linked" ? <Check size={20} aria-hidden="true" /> : <FolderOpen size={20} aria-hidden="true" />}
+            <div><small>Google Drive</small><strong>{driveStatusLabels[drivePermission]}</strong></div>
+          </div>
+          {(drivePermission === "unlinked" || drivePermission === "reauthorize") &&
+            <button className="button outline" type="button" disabled={signingIn} onClick={() => void googleLogin()}>
+              {drivePermission === "reauthorize" ? "Cấp lại quyền Google Drive" : "Cấp quyền Google Drive"}
+            </button>}
+          {drivePermission === "error" &&
+            <button className="button outline" type="button" onClick={() => setDriveStatusAttempt(attempt => attempt + 1)}>Kiểm tra lại</button>}
           <button className="button outline" disabled={busy} onClick={() => void act(async () => {
             const { error } = await cloud!.auth.signOut();
             if (error) throw error;
