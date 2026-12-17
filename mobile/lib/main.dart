@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +20,18 @@ const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 const callbackUrl = 'sokyniem://auth/callback';
 const queueStorageKey = 'sokyniem.photo-queue.v1';
+
+String _uploadId() {
+  final random = Random.secure();
+  final bytes = List.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  final hex = bytes
+      .map((value) => value.toRadixString(16).padLeft(2, '0'))
+      .join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
 
 const paper = Color(0xFFF8F1E5);
 const ink = Color(0xFF294C40);
@@ -110,17 +123,23 @@ class QueuedPhoto {
     required this.filePath,
     required this.bookId,
     required this.capturedAt,
+    required this.uploadId,
+    this.userId,
   });
   final String id;
   final String filePath;
   final String bookId;
   final DateTime capturedAt;
+  final String uploadId;
+  final String? userId;
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'filePath': filePath,
     'bookId': bookId,
     'capturedAt': capturedAt.toIso8601String(),
+    'uploadId': uploadId,
+    'userId': userId,
   };
 
   factory QueuedPhoto.fromJson(Map<String, dynamic> value) => QueuedPhoto(
@@ -128,6 +147,8 @@ class QueuedPhoto {
     filePath: value['filePath'] as String,
     bookId: value['bookId'] as String,
     capturedAt: DateTime.parse(value['capturedAt'] as String),
+    uploadId: value['uploadId'] as String? ?? _uploadId(),
+    userId: value['userId'] as String?,
   );
 }
 
@@ -140,6 +161,7 @@ class CapturePage extends StatefulWidget {
 
 class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   CameraController? _camera;
+  int _cameraEpoch = 0;
   StreamSubscription<AuthState>? _authSubscription;
   List<MemoryBook> _books = const [];
   List<QueuedPhoto> _queue = const [];
@@ -147,6 +169,8 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   bool _cameraLoading = true;
   CameraLensDirection _cameraDirection = CameraLensDirection.back;
   bool _capturing = false;
+  bool _uploading = false;
+  bool _queueReady = false;
   bool _authBusy = false;
   bool _booksBusy = false;
   bool _creatingBook = false;
@@ -156,6 +180,17 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
       ? Supabase.instance.client
       : null;
   User? get _user => _client?.auth.currentUser;
+  List<QueuedPhoto> get _visibleQueue => _queue
+      .where(
+        (photo) =>
+            _user != null &&
+            (photo.userId == _user!.id ||
+                photo.userId == null &&
+                    _books.any(
+                      (book) => book.id == photo.bookId && book.canEdit,
+                    )),
+      )
+      .toList();
 
   @override
   void initState() {
@@ -174,11 +209,14 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   }
 
   Future<void> _initializeCamera({CameraLensDirection? direction}) async {
+    final epoch = ++_cameraEpoch;
+    CameraController? pending;
     try {
       final previous = _camera;
       _camera = null;
       await previous?.dispose();
       final available = await availableCameras();
+      if (!mounted || epoch != _cameraEpoch) return;
       if (available.isEmpty) {
         throw StateError('Không tìm thấy camera trên thiết bị.');
       }
@@ -194,8 +232,9 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
+      pending = controller;
       await controller.initialize();
-      if (!mounted) {
+      if (!mounted || epoch != _cameraEpoch) {
         await controller.dispose();
         return;
       }
@@ -204,7 +243,8 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
         _cameraLoading = false;
       });
     } catch (error) {
-      if (mounted) {
+      await pending?.dispose();
+      if (mounted && epoch == _cameraEpoch) {
         setState(() {
           _cameraLoading = false;
           _error = 'Không mở được camera. Hãy kiểm tra quyền máy ảnh.';
@@ -214,27 +254,33 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   }
 
   Future<void> _restoreQueue() async {
-    final prefs = await SharedPreferences.getInstance();
-    final rows = prefs.getStringList(queueStorageKey) ?? const [];
-    final loaded = <QueuedPhoto>[];
-    for (final row in rows) {
-      try {
-        loaded.add(
-          QueuedPhoto.fromJson(jsonDecode(row) as Map<String, dynamic>),
-        );
-      } catch (_) {
-        /* bỏ bản ghi lỗi */
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rows = prefs.getStringList(queueStorageKey) ?? const [];
+      final loaded = <QueuedPhoto>[];
+      for (final row in rows) {
+        try {
+          loaded.add(
+            QueuedPhoto.fromJson(jsonDecode(row) as Map<String, dynamic>),
+          );
+        } catch (_) {
+          /* bỏ bản ghi lỗi */
+        }
       }
+      await _persistQueue(loaded);
+      if (mounted) setState(() => _queueReady = true);
+    } catch (_) {
+      _toast('Không mở được hàng đợi ảnh. Hãy khởi động lại ứng dụng.');
     }
-    if (mounted) setState(() => _queue = loaded);
   }
 
   Future<void> _persistQueue(List<QueuedPhoto> value) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
+    final saved = await prefs.setStringList(
       queueStorageKey,
       value.map((item) => jsonEncode(item.toJson())).toList(),
     );
+    if (!saved) throw StateError('Không lưu được hàng đợi ảnh.');
     if (mounted) setState(() => _queue = value);
   }
 
@@ -503,7 +549,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
           _selectedBook = book;
         });
       }
-      _toast('Đã tạo sổ và chọn làm nơi lưu ảnh.');
+      _toast('Đã tạo sổ. Thiết lập thư mục Drive trong Tùy chọn sổ trên web.');
     } catch (error) {
       if (mounted) setState(() => _error = 'Chưa tạo được sổ. Hãy thử lại.');
     } finally {
@@ -632,21 +678,16 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
       );
 
   Future<void> _capture({XFile? fromGallery}) async {
-    final book = _selectedBook;
-    if (book == null) {
-      _toast('Chọn một cuốn sổ trước nhé.');
-      return;
-    }
-    if (!book.canEdit) {
-      _toast('Sổ này chỉ cho phép xem.');
-      return;
-    }
-    if (_capturing) return;
+    final user = _user;
+    if (user == null || _capturing || _uploading || !_queueReady) return;
     setState(() => _capturing = true);
+    final capturedAt = DateTime.now();
     try {
       final source = fromGallery ?? await _camera?.takePicture();
       if (source == null) throw StateError('Chưa nhận được ảnh.');
-      final capturedAt = DateTime.now();
+      if (!mounted || _user?.id != user.id) return;
+      final book = await _chooseDestination(source, capturedAt);
+      if (book == null || !mounted || _user?.id != user.id) return;
       final folder = await getApplicationDocumentsDirectory();
       final id = capturedAt.microsecondsSinceEpoch.toString();
       final savedPath = path.join(
@@ -659,9 +700,11 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
         filePath: savedPath,
         bookId: book.id,
         capturedAt: capturedAt,
+        uploadId: _uploadId(),
+        userId: user.id,
       );
       await _persistQueue([..._queue, item]);
-      _toast('Đã lưu ảnh vào hàng đợi.');
+      await _sendPhoto(item);
     } catch (error) {
       _toast('Chưa lưu được ảnh. Thử lại nhé.');
     } finally {
@@ -670,15 +713,6 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   }
 
   Future<void> _pickPhoto() async {
-    final book = _selectedBook;
-    if (book == null) {
-      _toast('Chọn cuốn sổ trước khi thêm ảnh.');
-      return;
-    }
-    if (!book.canEdit) {
-      _toast('Sổ này chỉ cho phép xem.');
-      return;
-    }
     try {
       final photo = await ImagePicker().pickImage(
         source: ImageSource.gallery,
@@ -687,6 +721,142 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
       if (photo != null) await _capture(fromGallery: photo);
     } catch (_) {
       _toast('Không mở được thư viện ảnh.');
+    }
+  }
+
+  Future<MemoryBook?> _chooseDestination(XFile source, DateTime capturedAt) {
+    final writable = _books.where((book) => book.canEdit).toList();
+    final preferred = writable.indexWhere(
+      (book) => book.id == _selectedBook?.id,
+    );
+    if (preferred > 0) writable.insert(0, writable.removeAt(preferred));
+    return showModalBottomSheet<MemoryBook>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: paper,
+      builder: (context) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .78,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(child: _sheetHandle),
+                const SizedBox(height: 16),
+                Text(
+                  'Lưu vào sổ',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                Text(
+                  '${capturedAt.day}/${capturedAt.month}/${capturedAt.year}',
+                ),
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Image.file(
+                    File(source.path),
+                    height: 110,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: writable.length,
+                    itemBuilder: (context, index) {
+                      final book = writable[index];
+                      return ListTile(
+                        leading: Icon(
+                          Icons.menu_book_rounded,
+                          color: book.color,
+                        ),
+                        title: Text(
+                          book.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(book.owner),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.pop(context, book),
+                      );
+                    },
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Hủy'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendPhoto(QueuedPhoto photo) async {
+    final session = _client?.auth.currentSession;
+    if (_uploading || session == null || !_visibleQueue.contains(photo)) return;
+    setState(() => _uploading = true);
+    final client = http.Client();
+    try {
+      final file = File(photo.filePath);
+      final type = switch (path.extension(photo.filePath).toLowerCase()) {
+        '.png' => 'image/png',
+        '.webp' => 'image/webp',
+        '.gif' => 'image/gif',
+        '.avif' => 'image/avif',
+        _ => 'image/jpeg',
+      };
+      final day = photo.capturedAt.toIso8601String().split('T').first;
+      final url = Uri.parse('$supabaseUrl/functions/v1/drive').replace(
+        queryParameters: {
+          'action': 'upload',
+          'book': photo.bookId,
+          'day': day,
+          'id': photo.uploadId,
+        },
+      );
+      final request = http.StreamedRequest('POST', url)
+        ..headers.addAll({
+          'Authorization': 'Bearer ${session.accessToken}',
+          'apikey': supabaseKey,
+          'Content-Type': type,
+        })
+        ..contentLength = await file.length();
+      final sending = client.send(request);
+      // Attach the stream and response listeners together so network errors
+      // and local file errors both leave the queue entry available for retry.
+      final results = await Future.wait([
+        sending.then(http.Response.fromStream),
+        file.openRead().pipe(request.sink),
+      ], eagerError: true).timeout(const Duration(minutes: 2));
+      final response = results.first as http.Response;
+      final data = jsonDecode(response.body);
+      if (response.statusCode != 200 ||
+          data is! Map ||
+          data['photoId'] is! String) {
+        final message = data is Map ? data['error'] : null;
+        _toast(message is String ? message : 'Chưa gửi được ảnh. Hãy thử lại.');
+        return;
+      }
+      await _persistQueue(_queue.where((item) => item.id != photo.id).toList());
+      try {
+        await file.delete();
+      } on FileSystemException {
+        /* Android can clear it later. */
+      }
+      _toast('Đã lưu ảnh vào sổ.');
+    } catch (_) {
+      _toast('Ảnh đang chờ gửi. Mở hàng đợi để thử lại.');
+    } finally {
+      client.close();
+      if (mounted) setState(() => _uploading = false);
     }
   }
 
@@ -1057,6 +1227,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   }
 
   Future<void> _showQueue() async {
+    final pending = _visibleQueue;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1095,13 +1266,13 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                     ),
                   ),
                   Text(
-                    '${_queue.length} ảnh',
+                    '${pending.length} ảnh',
                     style: const TextStyle(color: muted),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
-              if (_queue.isEmpty)
+              if (pending.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
                   child: Center(
@@ -1114,10 +1285,10 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
               Flexible(
                 child: ListView.separated(
                   shrinkWrap: true,
-                  itemCount: _queue.length,
+                  itemCount: pending.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
-                    final photo = _queue[index];
+                    final photo = pending[index];
                     final book = _books
                         .where((item) => item.id == photo.bookId)
                         .firstOrNull;
@@ -1171,10 +1342,18 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                               ],
                             ),
                           ),
-                          const Icon(
-                            Icons.schedule_rounded,
-                            size: 18,
-                            color: clay,
+                          IconButton(
+                            tooltip: 'Gửi lại ảnh',
+                            onPressed: _uploading || _capturing
+                                ? null
+                                : () {
+                                    Navigator.pop(context);
+                                    unawaited(_sendPhoto(photo));
+                                  },
+                            icon: const Icon(
+                              Icons.refresh_rounded,
+                              color: clay,
+                            ),
                           ),
                         ],
                       ),
@@ -1182,11 +1361,11 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                   },
                 ),
               ),
-              if (_queue.isNotEmpty)
+              if (pending.isNotEmpty)
                 const Padding(
                   padding: EdgeInsets.only(top: 12),
                   child: Text(
-                    'Ảnh đang được giữ riêng trong bộ nhớ ứng dụng; chưa tải lên Drive.',
+                    'Ảnh vẫn ở trên điện thoại cho đến khi gửi thành công.',
                     style: TextStyle(color: muted, fontSize: 12, height: 1.4),
                   ),
                 ),
@@ -1208,11 +1387,14 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final user = _user;
     final selected = _selectedBook;
-    final canCapture =
-        selected != null &&
-        selected.canEdit &&
+    final canAdd =
+        user != null &&
+        _queueReady &&
         !_capturing &&
-        (_camera?.value.isInitialized ?? false);
+        !_uploading &&
+        _books.any((book) => book.canEdit);
+    final canCapture = canAdd && (_camera?.value.isInitialized ?? false);
+    final queueCount = _visibleQueue.length;
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -1344,7 +1526,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                 children: [
                   const Expanded(
                     child: Text(
-                      'Chọn sổ',
+                      'Giá sách',
                       style: TextStyle(
                         color: ink,
                         fontSize: 15,
@@ -1428,14 +1610,12 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                   _action(
                     Icons.photo_library_outlined,
                     'Thư viện',
-                    selected == null || !selected.canEdit ? null : _pickPhoto,
+                    canAdd ? _pickPhoto : null,
                   ),
                   Semantics(
                     button: true,
                     enabled: canCapture,
-                    label: selected == null
-                        ? 'Chọn sổ trước khi chụp'
-                        : 'Chụp ảnh vào ${selected.title}',
+                    label: 'Chụp ảnh',
                     child: GestureDetector(
                       onTap: canCapture ? () => unawaited(_capture()) : null,
                       child: AnimatedContainer(
@@ -1446,7 +1626,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: selected == null
+                            color: !canCapture
                                 ? const Color(0xFFC8BDAE)
                                 : const Color(0xFF839A81),
                             width: 2.5,
@@ -1457,13 +1637,13 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                             shape: BoxShape.circle,
                             color: const Color(0xFFFFFCF5),
                             border: Border.all(
-                              color: selected == null
+                              color: !canCapture
                                   ? const Color(0xFFE7DED0)
                                   : const Color(0xFFE1CCB0),
                               width: 3,
                             ),
                           ),
-                          child: _capturing
+                          child: _capturing || _uploading
                               ? const Padding(
                                   padding: EdgeInsets.all(20),
                                   child: CircularProgressIndicator(
@@ -1471,7 +1651,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                                     color: green,
                                   ),
                                 )
-                              : selected == null
+                              : !canCapture
                               ? const Icon(
                                   Icons.lock_outline_rounded,
                                   color: Color(0xFFAA9C88),
@@ -1483,7 +1663,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                   ),
                   _action(
                     Icons.cloud_upload_outlined,
-                    'Hàng đợi${_queue.isEmpty ? '' : ' · ${_queue.length}'}',
+                    'Hàng đợi${queueCount == 0 ? '' : ' · $queueCount'}',
                     _showQueue,
                   ),
                 ],
@@ -1641,11 +1821,13 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _selectedBook == null
-                            ? 'Chọn sổ bên dưới để chụp'
-                            : !_selectedBook!.canEdit
-                            ? 'Sổ này chỉ có thể xem'
-                            : 'Chụp vào ${_selectedBook!.title}',
+                        _uploading
+                            ? 'Đang gửi ảnh vào sổ…'
+                            : _books.any((book) => book.canEdit)
+                            ? 'Chụp ảnh rồi chọn sổ'
+                            : _user == null
+                            ? 'Đăng nhập để chụp'
+                            : 'Tạo sổ để bắt đầu chụp',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -1750,13 +1932,15 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final camera = _camera;
-    if (camera == null || !camera.value.isInitialized) return;
-    if (state == AppLifecycleState.inactive) {
-      unawaited(camera.dispose());
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _cameraEpoch++;
+      final camera = _camera;
       _camera = null;
+      unawaited(camera?.dispose());
+    } else if (state == AppLifecycleState.resumed && _camera == null) {
+      unawaited(_initializeCamera());
     }
-    if (state == AppLifecycleState.resumed) unawaited(_initializeCamera());
   }
 
   @override

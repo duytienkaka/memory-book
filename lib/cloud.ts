@@ -139,6 +139,15 @@ export async function saveCloudEntry(bookId: string, day: string, note: string |
   if (error) throw error;
 }
 
+export async function saveCloudBookDriveEntry(bookId: string, day: string, note: string | null,
+  uploads: string[], removed: string[], decoration?: EntryDecoration) {
+  const { error } = await database().rpc("save_book_drive_entry", {
+    target: bookId, page_day: day, page_note: note, upload_ids: uploads, removed_ids: removed,
+    page_theme: decoration?.theme ?? null, page_decoration: decoration ?? null,
+  });
+  if (error) throw error;
+}
+
 export async function saveCloudStickers(bookId: string, entryId: string, decoration: EntryDecoration) {
   const { error } = await database().rpc("save_entry_stickers", {
     target: bookId, page: entryId, page_theme: decoration.theme,

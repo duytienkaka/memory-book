@@ -174,6 +174,41 @@ export async function downloadDriveImage(id: string, account: string) {
   return (await request(api + "files/" + encodeURIComponent(id) + "?alt=media&supportsAllDrives=true", account)).blob();
 }
 
+async function bookDriveRequest(body: BodyInit, type: string, query = "") {
+  const session = (await cloud?.auth.getSession())?.data.session;
+  if (!session) throw new Error("Hãy đăng nhập lại.");
+  const response = await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL + "/functions/v1/drive" + query, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + session.access_token,
+      apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+      "Content-Type": type,
+    },
+    body,
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(result?.error ?? "Chưa gửi được ảnh. Hãy thử lại.");
+  return result;
+}
+
+export async function bookDriveFolder(bookId: string) {
+  if (!cloud) return null;
+  const { data, error } = await cloud.from("book_drive_folders").select("name").eq("book_id", bookId).maybeSingle();
+  if (error) throw error;
+  return (data?.name as string | undefined) ?? null;
+}
+
+export async function bindBookDriveFolder(bookId: string, folder: Folder): Promise<string> {
+  const result = await bookDriveRequest(JSON.stringify({ bookId, account: folder.account, folderId: folder.id }), "application/json");
+  return result.name;
+}
+
+export async function uploadBookPhoto(bookId: string, day: string, id: string, file: File): Promise<string> {
+  const query = new URLSearchParams({ action: "upload", stage: "1", book: bookId, day, id });
+  const result = await bookDriveRequest(file, file.type, "?" + query);
+  return result.photoId;
+}
+
 type Upload = { id: string; folder: string; done: boolean };
 const uploads = new WeakMap<File, Upload>();
 export async function upload(file: File, folder: Folder) {

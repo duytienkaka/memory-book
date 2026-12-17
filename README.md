@@ -114,7 +114,7 @@ Không đưa khóa bí mật phía máy chủ vào biến `NEXT_PUBLIC_*` hoặc
 4. Tạo API key cho Picker API và giới hạn website ở `http://127.0.0.1:3107/*`.
 5. Điền Client ID vào `NEXT_PUBLIC_GOOGLE_CLIENT_ID` và API key vào `NEXT_PUBLIC_GOOGLE_PICKER_KEY`, rồi khởi động lại máy chủ phát triển.
 
-Trong form thêm hoặc sửa kỷ niệm, kết nối tài khoản Google, chọn thư mục Drive rồi chọn ảnh. Có thể tải ảnh từ thiết bị vào thư mục đã chọn. Mỗi lần chọn tối đa 12 ảnh, mỗi ảnh tải từ thiết bị tối đa 25 MB. Bản trên máy lưu lựa chọn thư mục trong trình duyệt. Tài khoản Google giữ quyền sở hữu ảnh đã tải lên.
+Trong bản trực tuyến, chủ sổ mở **Tùy chọn sổ → Thư mục lưu ảnh**, kết nối Google Drive rồi chọn hoặc tạo một thư mục thuộc Drive của mình. Ảnh mới từ web và Android được lưu ở đó. Thành viên có quyền sửa có thể tải ảnh từ máy mà không cần kết nối Drive riêng. Nếu nhập ảnh có sẵn từ Drive trên web, ảnh được sao chép vào thư mục của sổ. Ảnh cũ vẫn dùng kết nối Drive ban đầu. Mỗi lần chọn trên web tối đa 12 ảnh, mỗi ảnh tối đa 25 MB. Bản dùng thử trên máy lưu lựa chọn thư mục trong trình duyệt.
 
 ## 🗄️ Cấu hình Supabase
 

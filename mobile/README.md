@@ -17,7 +17,7 @@ Mục **Cài đặt** hiển thị tài khoản, phiên bản ứng dụng, cho 
 
 ## Ảnh và Google Drive
 
-Ảnh chụp hoặc chọn từ thư viện hiện được sao chép vào vùng lưu trữ riêng của app và gắn với sổ/ngày chụp. **Bản Flutter chưa liên kết Drive và chưa tải ảnh lên Drive**; luồng OAuth và chọn thư mục Google Drive trên mobile cần được tích hợp riêng.
+Chủ sổ đặt thư mục trên web tại **Tùy chọn sổ → Thư mục lưu ảnh**. Trên Android, chụp hoặc chọn ảnh từ thư viện rồi chọn sổ. App lưu ảnh vào thư mục Drive của chủ sổ và thêm vào trang của ngày hiện tại theo giờ điện thoại. Thành viên có quyền sửa không cần kết nối Drive riêng. Ảnh gửi lỗi vẫn ở hàng đợi trên thiết bị để thử lại.
 
 ## GitHub Release APK
 
