@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookHeart, BookOpen, CircleAlert, Clock3, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FolderOpen, FolderPlus, Image as ImageIcon, LibraryBig, LoaderCircle, LockKeyhole, LogOut, MailOpen, NotebookTabs, Pencil, Plus, Trash2, Upload, UserRound, UserRoundPlus, UsersRound, X, RotateCw } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookHeart, BookOpen, CircleAlert, Clock3, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FolderOpen, Image as ImageIcon, LibraryBig, LoaderCircle, LockKeyhole, LogOut, MailOpen, NotebookTabs, Pencil, Plus, Trash2, Upload, UserRound, UserRoundPlus, UsersRound, X, RotateCw } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { answerCloudInvite, cloud, hasCloud, cloudBookMembers, cloudBooks, cloudEntries, createCloudBook, deleteCloudBook, deleteCloudEntry, leaveCloudBook, makeCloudInvite, manageCloudBookMember, peekCloudInvite, saveCloudBookDriveEntry, saveCloudEntry, saveCloudStickers, signInWithGoogle, signedPhoto, updateCloudBook, updateCloudBookCover } from "../lib/cloud";
-import { bindBookDriveFolder, bookDriveFolder, chooseFolder, connect, connected, createFolder, disconnect, driveConfigured, driveImage, ensureBookDriveFolder, imageTypes, prepareGoogle, registerGoogleDrive, uploadBookPhoto, type Folder } from "../lib/drive";
+import { bookDriveFolder, connect, connected, disconnect, driveImage, ensureBookDriveFolder, imageTypes, prepareGoogle, registerGoogleDrive, uploadBookPhoto } from "../lib/drive";
 import { changeDemo, readDemo } from "../lib/local";
 import { bookCoverColors, dateLabel, demoInvitation, entryDecoration, initialDemo, isBookCoverColor, isEntryTheme, joinDemo, localDay, stickerNames, stickerTransform, type Book, type BookCoverColor, type BookMember, type Entry, type EntryDecoration as Decoration, type Invitation, type Photo, type StickerCorner } from "../lib/model";
 import { Sticker, ThemeStamps } from "./theme-stamps";
@@ -111,8 +111,6 @@ export function Journal() {
   const stickerDrag = useStickerDrag(moveSticker, true);
   const stickerTools = useRef<HTMLDivElement>(null);
   const [removed, setRemoved] = useState<string[]>([]);
-  const [folderDraft, setFolderDraft] = useState<string | null>(null);
-  const [folder, setFolder] = useState<Folder>();
   const [driveSession, setDriveSession] = useState(0);
   const [entryFiles, setEntryFiles] = useState<UploadRow[]>([]);
   const [photoOrder, setPhotoOrder] = useState<string[]>([]);
@@ -150,8 +148,8 @@ export function Journal() {
     if (left || top) list.scrollBy({ left, top, behavior: "instant" });
   }, [entry?.id]);
   const editingStickers = Boolean(entry && stickerDraft?.pageId === entry.id);
-  const folderKey = "drive-folder:" + (user?.id ?? "local") + ":" + active;
   const storageFolder = bookDrive?.id === active ? bookDrive?.name : undefined;
+  const legacyLocalDrivePhotos = !cloud && entries.some(page => page.photos.some(photo => photo.url.startsWith("drive:")));
   const maySetUpDrive = book?.role === "owner" || book?.role === "editor";
   useEffect(() => {
     if (!cloud || !user || !active) return;
@@ -184,8 +182,10 @@ export function Journal() {
   }, [transfer, failed]);
   useEffect(() => {
     setMounted(true);
-    if (driveConfigured) void prepareGoogle().catch(() => {});
   }, []);
+  useEffect(() => {
+    if (legacyLocalDrivePhotos) void prepareGoogle().catch(() => {});
+  }, [legacyLocalDrivePhotos]);
   useEffect(() => {
     function dismissOutside(event: PointerEvent) {
       const menu = bookMenu.current;
@@ -204,10 +204,6 @@ export function Journal() {
       document.removeEventListener("keydown", dismissOnEscape);
     };
   }, []);
-  useEffect(() => {
-    const saved = localStorage.getItem(folderKey);
-    setFolder(saved ? JSON.parse(saved) : undefined);
-  }, [folderKey]);
   const owned = book?.role === "owner";
   const editable = owned || book?.role === "editor";
   const albumPhoto = entry?.photos[albumIndex];
@@ -387,7 +383,6 @@ export function Journal() {
     setInvitation(undefined);
     setIssued("");
     selectEntryDay(next === "edit" ? entry.day : localDay());
-    setFolderDraft(null);
     setRemoved([]);
     setEntryFiles([]);
     if (next === "cover" && book) {
@@ -548,80 +543,8 @@ export function Journal() {
   }
 
   async function linkDrive() {
-    const account = await connect();
-    if (folder && folder.account !== account) {
-      if (total) {
-        disconnect();
-        throw new Error("Hãy kết nối lại đúng tài khoản Drive để giữ các ảnh đã chọn.");
-      }
-      setFolder(undefined);
-    }
+    await connect();
     setDriveSession((value) => value + 1);
-  }
-
-  async function selectFolder() {
-    const next = await chooseFolder(dialog.current!);
-    if (next) await applyFolder(next);
-  }
-
-  async function applyFolder(next: Folder) {
-    if (panel === "bookDrive" && book) {
-      const name = await bindBookDriveFolder(book.id, next);
-      setBookDrive({ id: book.id, name });
-      notify("Đã cập nhật thư mục lưu ảnh của sổ.");
-    }
-    useDriveFolder(next);
-  }
-
-  function useDriveFolder(next: Folder) {
-    setFolderDraft(null);
-    localStorage.setItem(folderKey, JSON.stringify(next));
-    setFolder(next);
-    setEntryFiles([]);
-  }
-
-  async function createDriveFolder() {
-    if (!folderDraft?.trim()) return;
-    await act(async () => {
-      await applyFolder(await createFolder(folderDraft));
-      notify("Đã tạo và liên kết thư mục Drive.");
-    });
-  }
-
-  function driveFolderFields() {
-    return <>
-      {!driveConfigured ? <details className="drive-setup">
-        <summary>Thiết lập Google Drive để thêm ảnh</summary>
-        <p>Chủ website cần bật Drive API và Google Picker API trong <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">Google Cloud</a>, rồi cấu hình Client ID và khóa Picker theo README.</p>
-      </details> : !connected() ? <div className="drive-connect">
-        <FolderOpen size={22} aria-hidden="true" />
-        <div><strong>Google Drive</strong><small>Chọn ảnh có sẵn hoặc tải ảnh lên Drive của bạn.</small></div>
-        <button className="button outline" type="button" onClick={() => void act(linkDrive)}>Kết nối Google Drive</button>
-      </div> : <>
-        {panel !== "bookDrive" && folder && <div className="drive-current"><FolderOpen size={18} /><div><small>Thư mục lưu ảnh</small><strong>{folder.name}</strong></div></div>}
-        {folderDraft === null ? <div className="drive-row">
-          <button className="button outline" type="button"
-            onClick={() => void act(selectFolder)}>{(panel === "bookDrive" ? storageFolder : folder) ? "Đổi thư mục" : "Chọn thư mục Drive"}</button>
-          <button className="button outline" type="button"
-            onClick={() => setFolderDraft(book?.title ?? "")}><FolderPlus size={16} /> Tạo thư mục Drive</button>
-        </div> : <div className="drive-folder-form">
-          <label>Tên thư mục
-            <input autoFocus value={folderDraft} maxLength={150} onChange={event => setFolderDraft(event.target.value)}
-              onKeyDown={event => {
-                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                void createDriveFolder();
-              }} />
-          </label>
-          <small>Thư mục mới sẽ nằm trong Drive của tôi.</small>
-          <div className="drive-row">
-            <button className="button outline" type="button" onClick={() => setFolderDraft(null)}>Hủy tạo</button>
-            <button className="button primary" type="button" disabled={!folderDraft.trim()}
-              onClick={() => void createDriveFolder()}>Tạo và liên kết</button>
-          </div>
-        </div>}
-      </>}
-    </>;
   }
 
   function updateUpload(row: UploadRow) {
@@ -683,7 +606,7 @@ export function Journal() {
 
   async function saveEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!book || !editable || busy || failed || folderDraft !== null) return;
+    if (!book || !editable || busy || failed) return;
     const data = new FormData(event.currentTarget);
     const day = entryDay;
     const note = String(data.get("note")).trim();
@@ -893,7 +816,7 @@ export function Journal() {
     <header className="topbar">
       <div className="brand"><span className="brand-icon" aria-hidden="true"><BookHeart size={22} strokeWidth={1.7} /></span><span>Sổ Kỷ Niệm</span></div>
       <div className="top-actions">
-        {!cloud && !connected() && entries.some((page) => page.photos.some((photo) => photo.url.startsWith("drive:"))) &&
+        {legacyLocalDrivePhotos && !connected() &&
           <button className="button outline" disabled={busy} onClick={() => void linkDrive().catch(error => notify(errorText(error), "error"))}>Kết nối Drive</button>}
         {!signedOut && <button className="button quiet invite-code-button" disabled={!allowed} onClick={() => open("join")}><MailOpen size={16} /> <span>Nhập mã mời</span></button>}
         {cloud && user ? <button className="button outline account-button" onClick={() => open("account")}>
@@ -1069,11 +992,13 @@ export function Journal() {
         </div>
         {problem && <div className="form-error" role="alert"><CircleAlert size={18} /><span>{problem}</span></div>}
         {notice && panel !== "entry" && panel !== "edit" && <p className="entry-message" role="status"><Check size={17} />{notice.text}</p>}
-        {owned && panel === "bookDrive" && <fieldset className="drive-box" disabled={busy}>
-          <p>{storageFolder ? `Đang lưu ảnh mới vào “${storageFolder}”.` : "Cấp quyền Google Drive để tự tạo thư mục cho cuốn sổ này."}</p>
-          {!storageFolder && <button className="button primary" type="button" disabled={signingIn} onClick={() => void googleLogin()}>Cấp quyền Google Drive</button>}
-          {driveFolderFields()}
-        </fieldset>}
+        {owned && panel === "bookDrive" && <div className="drive-current" role="status">
+          <FolderOpen size={22} aria-hidden="true" />
+          <div>
+            <small>Google Drive của chủ sổ</small>
+            <strong>{storageFolder === undefined ? "Đang tải thông tin thư mục…" : storageFolder ?? "Chưa có thư mục lưu ảnh."}</strong>
+          </div>
+        </div>}
         {owned && panel === "members" && <div className="member-panel">
           {!cloud ? <p className="form-hint">Danh sách thành viên có trong sổ trực tuyến.</p> :
             members === null ? busy ? <div className="member-loading" role="status"><LoaderCircle size={18} className="spinner" /> Đang tải danh sách…</div> :
@@ -1267,7 +1192,7 @@ export function Journal() {
           <div className="entry-actions">
             <div className="save-progress" role="status">{transfer === "upload" && `Đã tải ${uploaded}/${entryFiles.length} ảnh`}</div>
             <button className="button outline" type="button" disabled={busy} onClick={close}>Hủy</button>
-            <button className="button primary" disabled={busy || failed > 0 || folderDraft !== null}>
+            <button className="button primary" disabled={busy || failed > 0}>
               {busy && <LoaderCircle size={17} className="spinner" />}
               {transfer === "upload" ? "Đang tải ảnh…" : transfer === "save" ? "Đang lưu…" : panel === "edit" ? "Lưu thay đổi" : "Lưu kỷ niệm"}
             </button>

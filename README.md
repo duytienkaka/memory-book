@@ -29,7 +29,7 @@ Lưu ảnh và ghi chú theo ngày trong những cuốn sổ riêng tư, rồi m
 
 Sổ Kỷ Niệm là ứng dụng web tiếng Việt để ghi lại những ngày đáng nhớ bằng ảnh, ghi chú và sticker. Mỗi cuốn sổ thuộc về một chủ sở hữu. Chủ sổ có thể mời người khác tham gia bằng mã mời và cấp quyền chỉ xem hoặc chỉnh sửa. Người được mời chọn chấp nhận hoặc từ chối. Những cuốn sổ đã tham gia xuất hiện riêng trên giá sách của họ.
 
-Giao diện lấy cảm hứng từ sổ lưu niệm. Người dùng mở một cuốn sổ, lật theo ngày, trang trí từng trang và xem ảnh lớn trong album. Ảnh có thể được chọn từ Google Drive hoặc tải từ thiết bị vào thư mục Drive đã liên kết.
+Giao diện lấy cảm hứng từ sổ lưu niệm. Người dùng mở một cuốn sổ, lật theo ngày, trang trí từng trang và xem ảnh lớn trong album. Ảnh kỷ niệm tải từ thiết bị được lưu vào thư mục Drive của chủ sổ.
 
 ## ✨ Tính năng
 
@@ -47,7 +47,7 @@ Giao diện lấy cảm hứng từ sổ lưu niệm. Người dùng mở một 
 - **CSS** dựng giao diện quyển sổ, chuyển động lật trang và bố cục thích ứng với điện thoại.
 - **Supabase Auth** xử lý tài khoản. **PostgreSQL** lưu sổ, thành viên và các ngày kỷ niệm. Chính sách bảo mật theo từng dòng giới hạn quyền truy cập.
 - **Supabase Edge Function** kiểm tra quyền khi chuyển ảnh Google Drive đến người xem.
-- **Google Drive API** và **Google Picker API** cho phép chọn thư mục, chọn ảnh và tải ảnh lên.
+- **Google Drive API** tạo thư mục cho sổ mới và lưu ảnh của sổ.
 - **Cloudflare Pages** có thể lưu trữ bản web tĩnh được tạo trong thư mục `out`.
 
 Các công nghệ này cho phép xây dựng trải nghiệm web tương tác, lưu dữ liệu trực tuyến có kiểm soát quyền và dùng Google Drive cho tệp ảnh.
@@ -97,7 +97,6 @@ Sao chép `.env.example` thành `.env.local` khi cần cấu hình Google Drive 
 
 ```dotenv
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=
-NEXT_PUBLIC_GOOGLE_PICKER_KEY=
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
 ```
@@ -106,15 +105,9 @@ Không đưa khóa bí mật phía máy chủ vào biến `NEXT_PUBLIC_*` hoặc
 
 ## ☁️ Cấu hình Google Drive
 
-Để dùng Google Drive trong bản chạy trên máy:
+Bật Google Drive API trong [Google Cloud Console](https://console.cloud.google.com/) và cấu hình đăng nhập Google trong Supabase. Ứng dụng dùng quyền `https://www.googleapis.com/auth/drive.file`. Nếu dự án Google vẫn ở chế độ thử nghiệm External, hãy thêm tài khoản cần thử vào danh sách người thử nghiệm. Biến `NEXT_PUBLIC_GOOGLE_CLIENT_ID` phục vụ việc mở lại ảnh Drive đã lưu trong chế độ trên máy của các bản trước.
 
-1. Tạo dự án trên [Google Cloud Console](https://console.cloud.google.com/), bật Google Drive API và Google Picker API.
-2. Cấu hình Google Auth Platform. Khi ứng dụng ở chế độ thử nghiệm External, thêm tài khoản Google cần thử vào danh sách người thử nghiệm. Phạm vi Drive dùng trong ứng dụng là `https://www.googleapis.com/auth/drive.file`.
-3. Tạo OAuth Client ID loại Web application, thêm `http://127.0.0.1:3107` vào JavaScript origins.
-4. Tạo API key cho Picker API và giới hạn website ở `http://127.0.0.1:3107/*`.
-5. Điền Client ID vào `NEXT_PUBLIC_GOOGLE_CLIENT_ID` và API key vào `NEXT_PUBLIC_GOOGLE_PICKER_KEY`, rồi khởi động lại máy chủ phát triển.
-
-Trong bản trực tuyến, sau khi chủ sổ đăng nhập Google và cấp quyền Drive, ứng dụng tự tạo thư mục **Sổ Kỷ Niệm**. Mỗi sổ mới từ web hoặc Android có thư mục con mang tên sổ. Sổ đã liên kết và ảnh cũ vẫn dùng vị trí ban đầu. Thành viên có quyền sửa có thể góp ảnh mà không cần kết nối Drive riêng. Nếu nhập ảnh có sẵn từ Drive trên web, ảnh được sao chép vào thư mục của sổ. Mỗi lần chọn trên web tối đa 12 ảnh, mỗi ảnh tối đa 25 MB.
+Sau khi chủ sổ đăng nhập Google và cấp quyền Drive, ứng dụng tự tạo thư mục **Sổ Kỷ Niệm**. Mỗi sổ mới từ web hoặc Android có thư mục con mang tên sổ. Mục **Thư mục lưu ảnh** trong **Tùy chọn sổ** hiển thị tên thư mục đang dùng. Sổ đã liên kết và ảnh cũ tiếp tục dùng vị trí ban đầu. Thành viên có quyền sửa có thể góp ảnh mà không cần kết nối Drive riêng. Mỗi lần chọn trên web tối đa 12 ảnh, mỗi ảnh tối đa 25 MB.
 
 ## 🗄️ Cấu hình Supabase
 
@@ -155,7 +148,6 @@ Hiện kho mã chưa có quy trình đóng góp riêng. Nếu muốn đề xuấ
 - [Next.js](https://nextjs.org/docs)
 - [Supabase](https://supabase.com/docs)
 - [Google Drive API](https://developers.google.com/drive/api/guides/about-sdk)
-- [Google Picker API](https://developers.google.com/picker)
 - [Cloudflare Pages](https://developers.cloudflare.com/pages/)
 
 ## 📄 Giấy phép
