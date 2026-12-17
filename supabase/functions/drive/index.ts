@@ -222,9 +222,10 @@ async function connect(userId: string, code: string, client: GoogleClient, cors:
 Deno.serve(async request => {
   const args = new URL(request.url).searchParams;
   const upload = args.get("action") === "upload";
+  const nativePhoto = args.get("action") === "photo";
   const origin = request.headers.get("origin");
   const client = clients.find(candidate => candidate.origin === origin);
-  if (!client && (origin || !upload)) return new Response(null, { status: 403 });
+  if (!client && (origin || (!upload && !nativePhoto))) return new Response(null, { status: 403 });
   const cors = client ? { ...corsHeaders, "Access-Control-Allow-Origin": client.origin } : corsHeaders;
   if (request.method === "OPTIONS") return new Response(null, { headers: cors });
   if (request.method !== "POST") return new Response(null, { status: 405, headers: cors });
@@ -242,13 +243,15 @@ Deno.serve(async request => {
       if (error) throw error;
       return Response.json(await uploadBookPhoto(request, args, user.id, role), { headers: cors });
     }
-    const { code, photoId, bookId, account: folderAccount, folderId } = await request.json();
+    const payload = nativePhoto ? { photoId: args.get("photo") } : await request.json();
+    const { code, photoId, bookId, account: folderAccount, folderId } = payload;
     if (typeof code === "string" && code && client) return await connect(user.id, code, client, cors);
     if (uuid.test(bookId ?? "") && driveId.test(folderAccount ?? "") && driveId.test(folderId ?? "")) {
       return Response.json(await bindFolder(user.id, bookId, folderAccount, folderId), { headers: cors });
     }
 
     // Resolve through the viewer's RLS policies before using any uploader credential.
+    if (typeof photoId !== "string" || !uuid.test(photoId)) throw new DriveProblem("Mã ảnh không hợp lệ.");
     const { data: row } = await caller.from("entry_photos").select("path,entry_id").eq("id", photoId).single();
     if (!row) throw new Error("Photo unavailable");
     const [kind, account, id, uploader, page] = row.path.split(":");

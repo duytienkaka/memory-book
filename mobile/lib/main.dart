@@ -17,6 +17,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'book_album.dart';
+
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 const callbackUrl = 'sokyniem://auth/callback';
@@ -176,6 +178,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   String? _sendingPhoto;
   final Map<String, String> _uploadErrors = {};
   bool _cameraLoading = true;
+  bool _albumOpen = false;
   CameraLensDirection _cameraDirection = CameraLensDirection.back;
   bool _capturing = false;
   bool _uploading = false;
@@ -366,7 +369,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
           ),
         ),
       ];
-      if (mounted) {
+      if (mounted && _user?.id == user.id) {
         setState(() {
           _books = books;
         });
@@ -377,6 +380,57 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
       }
     } finally {
       if (mounted) setState(() => _booksBusy = false);
+    }
+  }
+
+  Future<void> _openAlbum() async {
+    final client = _client;
+    final user = _user;
+    if (client == null || user == null) {
+      _toast('Đăng nhập để xem album.');
+      return;
+    }
+    if (_albumOpen || _capturing) return;
+    setState(() => _albumOpen = true);
+    try {
+      // Refresh access before listing books, including invitations accepted elsewhere.
+      await _loadBooks();
+      if (!mounted || _user?.id != user.id) return;
+      _cameraEpoch++;
+      final currentCamera = _camera;
+      setState(() {
+        _camera = null;
+        _cameraLoading = true;
+      });
+      await currentCamera?.dispose();
+      if (!mounted || _user?.id != user.id) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => BookAlbumPage(
+            books: _books
+                .map(
+                  (book) =>
+                      AlbumBook(book.id, book.title, book.owner, book.color),
+                )
+                .toList(),
+            client: client,
+            projectUrl: supabaseUrl,
+            publishableKey: supabaseKey,
+            userId: user.id,
+          ),
+        ),
+      );
+    } catch (_) {
+      _toast('Chưa mở được album. Hãy thử lại.');
+    } finally {
+      if (mounted) {
+        setState(() => _albumOpen = false);
+        if (_camera == null &&
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed) {
+          unawaited(_initializeCamera());
+        }
+      }
     }
   }
 
@@ -704,7 +758,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
 
   Future<void> _capture({XFile? fromGallery}) async {
     final user = _user;
-    if (user == null || _capturing || !_queueReady) return;
+    if (user == null || _capturing || _albumOpen || !_queueReady) return;
     setState(() => _capturing = true);
     final capturedAt = DateTime.now();
     try {
@@ -1518,7 +1572,8 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     final signedIn = _user != null;
     final hasBook = _books.any((book) => book.canEdit);
     final cameraReady = _camera?.value.isInitialized ?? false;
-    final canAdd = signedIn && _queueReady && !_capturing && hasBook;
+    final canAdd =
+        signedIn && _queueReady && !_capturing && !_albumOpen && hasBook;
     final canCapture = canAdd && cameraReady;
     final queue = _visibleQueue;
     final failed = queue.any(
@@ -1563,18 +1618,34 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                           ),
                         ),
                         TextButton.icon(
-                          onPressed: _showQueue,
+                          onPressed: _capturing || _albumOpen
+                              ? null
+                              : _openAlbum,
                           style: TextButton.styleFrom(
-                            foregroundColor: failed ? cameraGold : paper,
+                            foregroundColor: paper,
+                            padding: const EdgeInsets.symmetric(horizontal: 7),
                           ),
-                          icon: Icon(
-                            failed
-                                ? Icons.cloud_off_outlined
-                                : Icons.cloud_queue_rounded,
-                            size: 20,
+                          icon: const Icon(
+                            Icons.photo_album_outlined,
+                            size: 19,
                           ),
-                          label: Text(
-                            queue.isEmpty ? 'Hàng đợi' : '${queue.length} ảnh',
+                          label: const Text('Album'),
+                        ),
+                        IconButton(
+                          tooltip: queue.isEmpty
+                              ? 'Hàng đợi'
+                              : 'Hàng đợi · ${queue.length} ảnh',
+                          onPressed: _showQueue,
+                          color: failed ? cameraGold : paper,
+                          icon: Badge.count(
+                            count: queue.length,
+                            isLabelVisible: queue.isNotEmpty,
+                            child: Icon(
+                              failed
+                                  ? Icons.cloud_off_outlined
+                                  : Icons.cloud_queue_rounded,
+                              size: 21,
+                            ),
                           ),
                         ),
                         PopupMenuButton<String>(
@@ -1882,7 +1953,9 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
       final camera = _camera;
       _camera = null;
       unawaited(camera?.dispose());
-    } else if (state == AppLifecycleState.resumed && _camera == null) {
+    } else if (state == AppLifecycleState.resumed &&
+        _camera == null &&
+        !_albumOpen) {
       unawaited(_initializeCamera());
     }
   }
