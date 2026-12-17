@@ -36,7 +36,7 @@ Giao diện lấy cảm hứng từ sổ lưu niệm. Người dùng mở một 
 - 📔 Tạo nhiều sổ, sửa tên và mô tả, chọn bìa và xóa sổ.
 - 📝 Thêm, sửa hoặc xóa ngày kỷ niệm cùng ghi chú và ảnh.
 - 🧸 Chọn chủ đề, sticker, vị trí, kích thước và góc xoay cho từng ngày.
-- 🖼️ Liên kết thư mục Google Drive, chọn ảnh trong đó hoặc tải ảnh từ thiết bị lên Drive.
+- 🖼️ Tải ảnh kỷ niệm từ thiết bị vào thư mục Google Drive của chủ sổ.
 - 👥 Mời thành viên bằng mã, chấp nhận hoặc từ chối lời mời, đổi quyền, gỡ thành viên hoặc rời sổ.
 - 📖 Lật trang bằng điều khiển, thao tác chạm hoặc vuốt. Ảnh trong album giữ nguyên tỉ lệ để xem đầy đủ theo chiều dọc hoặc ngang.
 - 🧪 Mở bản minh họa trên máy khi chưa cấu hình Supabase. Dữ liệu minh họa được lưu trong IndexedDB của trình duyệt đó và không đồng bộ với tài khoản trực tuyến.

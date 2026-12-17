@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookHeart, BookOpen, CircleAlert, Clock3, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FolderOpen, FolderPlus, Image as ImageIcon, ImagePlus, LibraryBig, LoaderCircle, LockKeyhole, LogOut, MailOpen, NotebookTabs, Pencil, Plus, Trash2, Upload, UserRound, UserRoundPlus, UsersRound, X, RotateCw } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { answerCloudInvite, cloud, hasCloud, cloudBookMembers, cloudBooks, cloudEntries, createCloudBook, deleteCloudBook, deleteCloudEntry, leaveCloudBook, makeCloudInvite, manageCloudBookMember, peekCloudInvite, saveCloudBookDriveEntry, saveCloudEntry, saveCloudStickers, signInWithGoogle, signedPhoto, updateCloudBook, updateCloudBookCover } from "../lib/cloud";
-import { bindBookDriveFolder, bookDriveFolder, chooseFolder, chooseImages, connect, connected, createFolder, disconnect, downloadDriveImage, driveConfigured, driveImage, ensureBookDriveFolder, imageTypes, prepareGoogle, registerGoogleDrive, upload, uploadBookPhoto, type DriveItem, type Folder } from "../lib/drive";
+import { bindBookDriveFolder, bookDriveFolder, chooseFolder, chooseImages, connect, connected, createFolder, disconnect, downloadDriveImage, driveConfigured, driveImage, ensureBookDriveFolder, imageTypes, prepareGoogle, registerGoogleDrive, upload, uploadBookPhoto, type Folder } from "../lib/drive";
 import { changeDemo, readDemo } from "../lib/local";
 import { bookCoverColors, dateLabel, demoInvitation, entryDecoration, initialDemo, isBookCoverColor, isEntryTheme, joinDemo, localDay, stickerNames, stickerTransform, type Book, type BookCoverColor, type BookMember, type Entry, type EntryDecoration as Decoration, type Invitation, type Photo, type StickerCorner } from "../lib/model";
 import { Sticker, ThemeStamps } from "./theme-stamps";
@@ -22,7 +22,6 @@ type UploadRow = { key: string; file: File } & (
 );
 type DraftPhoto =
   | { key: string; kind: "existing"; photo: Photo }
-  | { key: string; kind: "drive"; item: DriveItem }
   | { key: string; kind: "file"; row: UploadRow };
 type Notice = { text: string; tone: "success" | "error" | "info" };
 
@@ -112,7 +111,6 @@ export function Journal() {
   const stickerDrag = useStickerDrag(moveSticker, true);
   const stickerTools = useRef<HTMLDivElement>(null);
   const [removed, setRemoved] = useState<string[]>([]);
-  const [picked, setPicked] = useState<DriveItem[]>([]);
   const [folderDraft, setFolderDraft] = useState<string | null>(null);
   const [folder, setFolder] = useState<Folder>();
   const [driveSession, setDriveSession] = useState(0);
@@ -170,17 +168,13 @@ export function Journal() {
     );
     return () => { current = false; };
   }, [active, user, maySetUpDrive]);
-  const total = entryFiles.length + picked.length;
+  const total = entryFiles.length;
   const failed = entryFiles.filter((row) => row.status === "failed").length;
   const uploaded = entryFiles.filter((row) => row.status === "uploaded").length;
   const previousPhotos = entries.find((item) => item.day === entryDay)?.photos ?? [];
   const draftPhotos = new Map<string, DraftPhoto>();
   for (const photo of previousPhotos) {
     if (!removed.includes(photo.id)) draftPhotos.set(photo.id, { key: photo.id, kind: "existing", photo });
-  }
-  for (const item of picked) {
-    const key = "drive:" + item.id;
-    draftPhotos.set(key, { key, kind: "drive", item });
   }
   for (const row of entryFiles) draftPhotos.set(row.key, { key: row.key, kind: "file", row });
   const orderedPhotos = [...new Set([...photoOrder, ...draftPhotos.keys()])]
@@ -396,7 +390,6 @@ export function Journal() {
     selectEntryDay(next === "edit" ? entry.day : localDay());
     setFolderDraft(null);
     setRemoved([]);
-    setPicked([]);
     setEntryFiles([]);
     if (next === "cover" && book) {
       setCoverMode(book.coverPath ? "image" : "color");
@@ -589,7 +582,6 @@ export function Journal() {
     setFolderDraft(null);
     localStorage.setItem(folderKey, JSON.stringify(next));
     setFolder(next);
-    setPicked([]);
     setEntryFiles([]);
   }
 
@@ -601,7 +593,7 @@ export function Journal() {
     });
   }
 
-  function driveFolderFields(locked = false) {
+  function driveFolderFields() {
     return <>
       {!driveConfigured ? <details className="drive-setup">
         <summary>Thiết lập Google Drive để thêm ảnh</summary>
@@ -613,9 +605,9 @@ export function Journal() {
       </div> : <>
         {panel !== "bookDrive" && folder && <div className="drive-current"><FolderOpen size={18} /><div><small>Thư mục lưu ảnh</small><strong>{folder.name}</strong></div></div>}
         {folderDraft === null ? <div className="drive-row">
-          <button className="button outline" type="button" disabled={locked}
+          <button className="button outline" type="button"
             onClick={() => void act(selectFolder)}>{(panel === "bookDrive" ? storageFolder : folder) ? "Đổi thư mục" : "Chọn thư mục Drive"}</button>
-          <button className="button outline" type="button" disabled={locked}
+          <button className="button outline" type="button"
             onClick={() => setFolderDraft(book?.title ?? "")}><FolderPlus size={16} /> Tạo thư mục Drive</button>
         </div> : <div className="drive-folder-form">
           <label>Tên thư mục
@@ -669,9 +661,14 @@ export function Journal() {
     const { key, file } = row;
     updateUpload({ key, file, status: "uploading" });
     try {
-      const id = cloud && book
+      const id = book && cloud
         ? await uploadBookPhoto(book.id, entryDay, key, file)
-        : await upload(file, folder!);
+        : await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Không đọc được ảnh từ thiết bị."));
+          reader.readAsDataURL(file);
+        });
       updateUpload({ key, file, status: "uploaded", id });
       return id;
     } catch (error) {
@@ -681,9 +678,8 @@ export function Journal() {
   }
 
   async function retryUpload(row: UploadRow) {
-    if (busy || (cloud ? !storageFolder : !folder)) return;
+    if (busy || (cloud && !storageFolder)) return;
     await act(async () => {
-      if (!cloud && !connected()) throw new Error("Hãy kết nối lại Drive, sau đó thử lại ảnh này.");
       setTransfer("upload");
       try { await uploadOne(row); }
       finally { setTransfer(null); }
@@ -708,10 +704,9 @@ export function Journal() {
         return;
       }
       if (total > 12) throw new Error("Mỗi lần có thể thêm tối đa 12 ảnh.");
-      if (total && (cloud ? !storageFolder : !folder)) throw new Error("Chủ sổ cần thiết lập thư mục Drive trước khi lưu ảnh.");
+      if (total && cloud && !storageFolder) throw new Error("Chủ sổ cần thiết lập thư mục Drive trước khi lưu ảnh.");
       const pending = entryFiles.filter((row) => row.status !== "uploaded");
-      if (!cloud && pending.length && !connected()) throw new Error("Hãy kết nối lại Drive để tải các ảnh đang chờ.");
-      const uploadedByKey = new Map(picked.map(item => ["drive:" + item.id, item.id]));
+      const uploadedByKey = new Map<string, string>();
       for (const row of entryFiles) if (row.status === "uploaded") uploadedByKey.set(row.key, row.id);
       if (pending.length) setTransfer("upload");
       for (let start = 0; start < pending.length; start += 2) {
@@ -742,9 +737,8 @@ export function Journal() {
             const existingById = new Map(kept.map(photo => [photo.id, photo]));
             const shown = new Set<string>();
             const photos = orderedPhotos.flatMap(draft => {
-              const file = uploadedByKey.get(draft.key);
-              const url = "drive:" + folder?.account + ":" + file;
-              const photo = file
+              const url = uploadedByKey.get(draft.key);
+              const photo = url
                 ? kept.find(existing => existing.url === url) ?? { id: crypto.randomUUID(), url }
                 : existingById.get(draft.key);
               if (!photo || shown.has(photo.url)) return [];
@@ -891,7 +885,7 @@ export function Journal() {
         {hasPhotos && <button className="gallery-button" onClick={() => showPhoto(0)}><span><ImageIcon size={17} /> Xem tất cả {photoCount} ảnh</span><ArrowRight size={17} /></button>}
         {hasPhotos && hasNote && <details className="journal-mobile-note">
           <summary><span><BookOpen size={16} /> Ghi chú</span><ChevronDown size={16} /></summary>
-          <p>{page.note}</p>
+          <p tabIndex={0}>{page.note}</p>
         </details>}
       </article>
     </div>;
@@ -1211,83 +1205,54 @@ export function Journal() {
               <h3 className="media-heading"><ImageIcon size={18} aria-hidden="true" /> Ảnh trên trang</h3>
               <fieldset className="drive-box" disabled={busy}>
                 <legend className="sr-only">Nguồn ảnh</legend>
-                {cloud ? <p className="form-hint">{storageFolder
+                {cloud && <p className="form-hint">{storageFolder
                   ? `Ảnh mới sẽ lưu vào Drive của chủ sổ · ${storageFolder}`
                   : storageFolder === undefined ? "Đang kiểm tra thư mục Drive…" : owned
                     ? "Mở Tài khoản → Cấp quyền Google Drive để tự thiết lập thư mục."
-                    : "Chủ sổ chưa thiết lập thư mục Drive."}</p> : driveFolderFields(total > 0)}
-                {(cloud ? storageFolder : linked) && folderDraft === null && <>
-                  <div className="drive-sources">
-                    {cloud && !connected() && driveConfigured && <button className="button outline" type="button" onClick={() => void act(async () => {
-                      await connect();
-                      setDriveSession(value => value + 1);
-                    })}>Kết nối để chọn ảnh trên Drive</button>}
-                    {(cloud ? connected() : linked) && <button className="button outline" type="button" onClick={() => void act(async () => {
-                      if (cloud) {
-                        const source = await chooseFolder(dialog.current!);
-                        if (!source) return;
-                        const items = await chooseImages(dialog.current!, source);
-                        if (items.length + total > 12) throw new Error("Bạn có thể chọn tối đa 12 ảnh mỗi lần.");
-                        const rows = await Promise.all(items.map(async (item): Promise<UploadRow> => {
-                          const bytes = await downloadDriveImage(item.id, source.account);
-                          return { key: crypto.randomUUID(), file: new File([bytes], item.name, { type: bytes.type }), status: "waiting" };
-                        }));
-                        setEntryFiles(current => [...current, ...rows]);
-                        return;
-                      }
-                      if (!linked) return;
-                      const items = await chooseImages(dialog.current!, linked);
-                      if (items.length + entryFiles.length > 12) throw new Error("Bạn có thể chọn tối đa 12 ảnh mỗi lần.");
-                      if (items.length) setPicked([...new Map(items.map((item) => [item.id, item])).values()]);
-                    })}><ImagePlus size={17} /> Chọn ảnh trên Drive</button>}
-                    {cloud || linked && linked.writable ? <label
-                      className={"file-label photo-drop" + (dropActive ? " photo-drop-active" : "")}
-                      onDragOver={event => {
-                        if (!event.dataTransfer.types.includes("Files")) return;
-                        event.preventDefault();
-                        event.dataTransfer.dropEffect = busy ? "none" : "copy";
-                        if (!busy) setDropActive(true);
-                      }}
-                      onDragLeave={event => {
-                        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropActive(false);
-                      }}
-                      onDrop={event => {
-                        event.preventDefault();
-                        setDropActive(false);
-                        attachFiles(event.dataTransfer.files);
-                      }}
-                    ><Upload size={18} /><span><strong>Chọn ảnh từ thiết bị</strong><small>Hoặc thả tối đa 12 ảnh vào đây</small></span>
-                      <input type="file" name="photos" accept={imageTypes} multiple onChange={event => {
-                        attachFiles(event.currentTarget.files);
-                        event.currentTarget.value = "";
-                      }} />
-                    </label> : <p className="form-hint">Thư mục này chỉ cho phép đọc.</p>}
-                  </div>
-                  {!cloud && linked && linked.writable && <small>Khi lưu, ảnh từ thiết bị sẽ được tải lên thư mục đã chọn. Người có quyền truy cập thư mục cũng có thể xem ảnh.</small>}
-                </>}
+                    : "Chủ sổ chưa thiết lập thư mục Drive."}</p>}
+                {(!cloud || storageFolder) && <label
+                  className={"file-label photo-drop" + (dropActive ? " photo-drop-active" : "")}
+                  onDragOver={event => {
+                    if (!event.dataTransfer.types.includes("Files")) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = busy ? "none" : "copy";
+                    if (!busy) setDropActive(true);
+                  }}
+                  onDragLeave={event => {
+                    if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropActive(false);
+                  }}
+                  onDrop={event => {
+                    event.preventDefault();
+                    setDropActive(false);
+                    attachFiles(event.dataTransfer.files);
+                  }}
+                ><Upload size={18} /><span><strong>Chọn ảnh từ thiết bị</strong><small>Hoặc thả tối đa 12 ảnh vào đây</small></span>
+                  <input type="file" name="photos" accept={imageTypes} multiple onChange={event => {
+                    attachFiles(event.currentTarget.files);
+                    event.currentTarget.value = "";
+                  }} />
+                </label>}
               </fieldset>
 
               {orderedPhotos.length > 0 && <section ref={attachments} className="attachment-list" aria-label="Thứ tự ảnh">
-                <h3>Thứ tự ảnh {total > 0 && <span>{uploaded + picked.length}/{total} ảnh mới sẵn sàng</span>}</h3>
+                <h3>Thứ tự ảnh {total > 0 && <span>{uploaded}/{total} ảnh mới sẵn sàng</span>}</h3>
                 {failed > 0 && <p className="attachment-help" role="status">Thử lại hoặc bỏ ảnh lỗi để lưu kỷ niệm.</p>}
                 <ul>
                   {orderedPhotos.map((draft, index) => {
                     const row = draft.kind === "file" ? draft.row : undefined;
-                    const name = draft.kind === "existing" ? "Ảnh trên trang" : draft.kind === "drive" ? draft.item.name : draft.row.file.name;
+                    const name = draft.kind === "existing" ? "Ảnh trên trang" : draft.row.file.name;
                     const status = row?.status;
                     return <li key={draft.key} className={"attachment-row sortable-photo attachment-" + (status ?? "ready")}>
                       {draft.kind === "existing" ? <div className="attachment-thumb"><Picture photo={draft.photo} alt="" /></div>
-                        : row ? <FilePrint file={row.file} />
-                        : <span className="attachment-icon" aria-hidden="true"><ImageIcon size={24} /></span>}
+                        : <FilePrint file={draft.row.file} />}
                       <div className="attachment-detail">
                         <strong>{name}</strong>
                         {index === 0 && <small>Ảnh đầu tiên trên trang</small>}
                         <span role="status" className={status === "uploaded" ? "upload-success" : undefined}>
-                          {status === "waiting" && <><Clock3 size={14} /> Chờ tải lên</>}
-                          {status === "uploading" && <><LoaderCircle size={14} className="spinner" /> Đang tải lên Drive</>}
-                          {status === "uploaded" && <><Check size={14} /> Đã tải lên Drive</>}
+                          {status === "waiting" && <><Clock3 size={14} /> {cloud ? "Chờ tải lên" : "Chờ lưu"}</>}
+                          {status === "uploading" && <><LoaderCircle size={14} className="spinner" /> {cloud ? "Đang tải lên Drive" : "Đang đọc ảnh"}</>}
+                          {status === "uploaded" && <><Check size={14} /> {cloud ? "Đã tải lên Drive" : "Sẵn sàng lưu"}</>}
                           {status === "failed" && <><CircleAlert size={14} /> Tải thất bại</>}
-                          {draft.kind === "drive" && <><Check size={14} /> Sẵn trên Drive</>}
                         </span>
                         {row?.status === "failed" && <small>{row.message}</small>}
                       </div>
@@ -1300,7 +1265,6 @@ export function Journal() {
                           aria-label={"Đưa ảnh " + (index + 1) + " xuống"} onClick={() => movePhoto(index, 1)}><ArrowDown size={16} /></button>
                         <button className="icon-button quiet" type="button" disabled={busy} aria-label={"Bỏ ảnh " + (index + 1)} onClick={() => {
                           if (draft.kind === "existing") setRemoved(ids => [...ids, draft.photo.id]);
-                          else if (draft.kind === "drive") setPicked(items => items.filter(item => item.id !== draft.item.id));
                           else setEntryFiles(items => items.filter(item => item.key !== draft.key));
                         }}><X size={17} /></button>
                       </div>

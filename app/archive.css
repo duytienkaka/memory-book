@@ -162,10 +162,23 @@
 .workspace.reader-workspace, .workspace.reader-workspace:has(.notebook) { grid-template-columns: minmax(0, 1fr); padding-inline: clamp(14px, 5vw, 78px); }
 .workspace.reader-workspace .main { width: min(100%, 1460px); margin: 0 auto; }
 .reader-workspace .reading-desk { background: #eae6d9; border: 1px solid var(--archive-line); border-radius: 12px; box-shadow: none; }
-.archive-reader { display: grid; grid-template-columns: minmax(142px, .2fr) minmax(0, 1fr); align-items: start; gap: clamp(15px, 2.75vw, 38px); }
-.archive-reader .notebook { width: 100%; max-width: none; }
-.archive-dates { min-width: 0; }
-.archive-dates h2 { margin: 0 0 12px; font: 650 14px/1.35 var(--sans); color: var(--archive-ink); }
+.reader-workspace .reading-desk:has(.notebook:not(.sticker-editing)) { flex: 1; min-height: 0; }
+.archive-reader {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(142px, .2fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: clamp(15px, 2.75vw, 38px);
+}
+.archive-reader:has(.sticker-editing) { flex: none; grid-template-rows: auto; }
+.archive-reader .notebook { width: 100%; max-width: none; min-height: 0; }
+.reader-workspace .reading-desk .notebook:not(.sticker-editing) .binding {
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.archive-dates { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.archive-dates h2 { flex: none; margin: 0 0 12px; font: 650 14px/1.35 var(--sans); color: var(--archive-ink); }
 .archive-dates ol { list-style: none; padding: 4px; margin: 0; max-height: 440px; overflow-y: auto; scrollbar-width: thin; }
 .archive-dates li { position: relative; }
 .archive-dates li:not(:last-child)::after {
@@ -207,15 +220,18 @@
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: clamp(12px, 2vw, 27px);
-  align-items: start;
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
   margin-top: clamp(10px, 2vw, 25px);
   min-height: 0;
 }
 .journal-writing-page[data-has-photos="false"] .journal-page-content { grid-template-columns: minmax(0, 1fr); }
-.journal-writing h2 { margin: 0 0 10px; color: var(--archive-ink); font: 650 15px/1.35 var(--sans); }
+.journal-writing { display: flex; flex-direction: column; min-height: 0; }
+.journal-writing h2 { flex: none; margin: 0 0 10px; color: var(--archive-ink); font: 650 15px/1.35 var(--sans); }
 .reader-workspace .notebook .paper .journal-writing .journal-note {
   margin: 0;
-  max-height: clamp(240px, 46svh, 445px);
+  min-height: 0;
+  overflow: auto;
   padding: 2px 7px 2px 0;
   font: 400 clamp(18px, 1.66vw, 25px)/1.65 var(--serif);
   background: repeating-linear-gradient(transparent 0 calc(1.65em - 1px), #b5b09a48 calc(1.65em - 1px) 1.65em);
@@ -225,7 +241,7 @@
 .journal-photo-margin {
   display: grid;
   justify-items: center;
-  align-content: start;
+  grid-auto-rows: minmax(0, 1fr);
   gap: clamp(8px, 1vw, 16px);
   padding: 6px 5px 10px;
 }
@@ -238,7 +254,8 @@
   transform: rotate(var(--print-angle, 0deg));
   transition: transform .2s ease, box-shadow .2s ease;
 }
-.journal-photo-margin .photo-button { aspect-ratio: 1.29; width: min(100%, 152px); height: auto; }
+.journal-photo-margin .photo-button { width: min(100%, 152px); height: 100%; max-height: 118px; }
+.journal-photo-margin:has(> :only-child) .photo-button { max-height: 150px; }
 .journal-photo-margin .photo-button:nth-child(1) { --print-angle: -5deg; }
 .journal-photo-margin .photo-button:nth-child(2) { --print-angle: 4deg; }
 .journal-photo-margin .photo-button:nth-child(3) { --print-angle: -3deg; }
@@ -246,6 +263,7 @@
   margin: 14px 0 8px;
   padding: 8px;
   gap: clamp(10px, 1.7vw, 24px);
+  grid-template-rows: minmax(0, 1fr);
 }
 .journal-album-photos .photo-button:nth-child(1) { --print-angle: -3deg; }
 .journal-album-photos .photo-button:nth-child(2) { --print-angle: 3deg; }
@@ -266,17 +284,16 @@
     grid-auto-columns: minmax(0, 1fr);
   }
 }
-@media (min-width: 1050px) {
-  .reader-workspace .reading-desk .notebook .binding { min-height: min(57svh, 560px); }
-}
 
 .shell .stationery-dialog, .shell .entry-dialog, .shell .album-dialog { border: 1px solid #d8d3c4; border-radius: 13px; background: #fffdf7; box-shadow: 0 24px 75px #0e241f50; }
 .shell .dialog-head { background: #fbf8ed; border-bottom: 1px solid var(--archive-line); }
-.shell .photo-drop { background: #f9faf3; min-height: 92px; border-color: #718976; }
+.shell .photo-drop { background: #f9faf3; min-height: 92px; border-color: #718976; border-style: dashed; }
+.shell .photo-drop-active { background: var(--tint); outline: 2px solid var(--accent); outline-offset: -2px; }
 .shell .attachment-row { background: #fbfaf5; border-color: #dedacf; border-radius: 8px; }
 
 @media (max-width: 850px) {
-  .archive-reader { grid-template-columns: 1fr; gap: 11px; }
+  .archive-reader { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 11px; }
+  .archive-reader:has(.sticker-editing) { grid-template-rows: auto auto; }
   .archive-dates h2 { display: none; }
   .archive-dates ol { display: flex; overflow: auto hidden; padding: 4px; }
   .archive-dates li { flex: 0 0 auto; }
@@ -327,17 +344,28 @@
     animation: mobile-turn var(--duration) var(--ease) both;
   }
   .reader-workspace .notebook .backward .incoming { animation-direction: reverse; }
-  .reader-workspace .notebook .paper-left { flex: 0 0 auto; padding: 10px 12px 4px; }
-  .reader-workspace .notebook .paper-right { padding: 0 12px 12px; position: static; }
+  .reader-workspace .reading-desk .book-nav { display: none; }
+  .reader-workspace .notebook .paper-left { flex: 1; padding: 10px 12px 4px; }
+  .reader-workspace .notebook .paper-right { flex: none; padding: 0 12px 12px; position: static; }
   .reader-workspace .notebook .paper-right :is(.bookmark, .page-label, .journal-album-photos, .lined-page) { display: none; }
   .journal-page-content { grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
   .journal-writing-page[data-has-photos="true"] .journal-writing { display: none; }
-  .journal-photo-margin { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 4px 2px 5px; }
-  .journal-photo-margin .photo-button { width: 100%; aspect-ratio: auto; height: clamp(61px, 19vw, 100px); transform: none; border-bottom-width: 5px; }
-  .journal-photo-margin .photo-button:first-child {
-    grid-column: 1 / -1;
-    height: clamp(156px, 27svh, 240px);
+  .journal-photo-margin {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 2.5fr) minmax(0, 1fr);
+    gap: 8px;
+    max-height: 360px;
+    padding: 4px 2px 5px;
   }
+  .journal-photo-margin:has(> :only-child) { grid-template-rows: minmax(0, 1fr); max-height: 250px; }
+  .journal-photo-margin .photo-button,
+  .journal-photo-margin:has(> :only-child) .photo-button {
+    width: 100%;
+    max-height: none;
+    transform: none;
+    border-bottom-width: 5px;
+  }
+  .journal-photo-margin .photo-button:first-child { grid-column: 1 / -1; }
   .journal-photo-margin .photo-button:nth-child(2):last-child { grid-column: 1 / -1; }
   .reader-workspace .notebook .paper-right .gallery-button { order: -1; }
   .journal-mobile-note { display: block; color: var(--archive-ink); border-top: 1px solid #ded9c9; margin-top: 10px; }
@@ -345,10 +373,10 @@
   .journal-mobile-note summary { min-height: 44px; list-style: none; justify-content: space-between; cursor: pointer; font: 650 13px/1.4 var(--sans); }
   .journal-mobile-note summary::-webkit-details-marker { display: none; }
   .journal-mobile-note[open] summary > svg { transform: rotate(180deg); }
-  .journal-mobile-note p { margin: 0 0 6px; font: 400 17px/1.6 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .journal-mobile-note p { max-height: min(95px, 13dvh); overflow: auto; margin: 0 0 6px; font: 400 17px/1.6 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
 }
-@media (max-width: 570px) {
-  .reader-workspace .reading-desk .book-nav { display: none; }
+@media (max-width: 400px) and (max-height: 630px) {
+  .journal-mobile-note p { max-height: 9dvh; }
 }
 @media (prefers-reduced-motion: reduce) {
   .workspace .main[data-enter] { animation: none; }

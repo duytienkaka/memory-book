@@ -581,7 +581,7 @@
 @media (max-width: 570px) {
   .reader-workspace .feature-photo { margin-top: 7px; }
 }
-@media (max-width: 570px) and (max-height: 720px) {
+@media (max-width: 720px) and (max-height: 780px) {
   .reader-workspace .compact-book-info { display: inline-flex; padding-inline: 6px; }
   .reader-workspace .book-header[data-expanded=false] { display: none; }
   .reader-workspace .reader-utility { gap: 2px; }

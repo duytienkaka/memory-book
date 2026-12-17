@@ -482,7 +482,7 @@ dialog::backdrop { background: #112a29a8; backdrop-filter: blur(4px); }
 .entry-media .attachment-detail { padding-inline: 4px; }
 .entry-media .attachment-detail strong { font-size: 12px; }
 .entry-media .attachment-detail span { line-height: 1.35; margin-top: 4px; }
-.entry-media .attachment-row .quiet {
+.entry-media .attachment-row > .quiet {
   position: absolute;
   inset: 6px 6px auto auto;
   background: #fffefa;
