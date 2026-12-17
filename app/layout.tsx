@@ -7,6 +7,7 @@ import "./book-covers.css";
 import "./reading-room.css";
 import "./landscape.css";
 import "./storybook-room.css";
+import "./archive.css";
 
 export const metadata: Metadata = {
   title: "Sổ Kỷ Niệm",

@@ -934,6 +934,20 @@ export function Journal() {
               <button className="button outline page-step" aria-label="Trang sau" disabled={editingStickers || index === entries.length - 1} onClick={() => flip(1)}><span>Trang sau</span><ChevronRight size={19} /></button>
 
             </nav>
+            <div className="archive-reader">
+            <nav className="archive-dates" aria-label="Các ngày trong sổ">
+              <h2>Dòng thời gian</h2>
+              <ol>
+                {entries.map((item, dayIndex) => <li key={item.id}>
+                  <button type="button" aria-current={dayIndex === index ? "date" : undefined}
+                    disabled={editingStickers || dayIndex === index} onClick={() => flip(dayIndex - index)}>
+                    {item.photos[0] ? <Picture photo={item.photos[0]} alt="" /> : <span className="archive-date-icon"><BookOpen size={17} /></span>}
+                    <span><strong>{dateLabel(item.day, { day: "numeric", month: "short" })}</strong>
+                      <small>{item.photos.length ? `${item.photos.length} ảnh` : "Ghi chú"}</small></span>
+                  </button>
+                </li>)}
+              </ol>
+            </nav>
             <section className={"notebook" + (entries.some((page) => isEntryTheme(page.theme)) ? " has-themed-pages" : "") +
               (editingStickers ? " sticker-editing" : "")} aria-label="Trang kỷ niệm" data-visual ref={stickerDrag.surface}
               onTouchStart={(event) => { if (!editingStickers) { const touch = event.touches[0]; swipe.current = { x: touch.clientX, y: touch.clientY }; } }}
@@ -949,6 +963,7 @@ export function Journal() {
                 {turn && <span key={"shadow-" + entry.id} className="turn-shadow" aria-hidden="true" />}
               </div>
             </section>
+            </div>
             {editingStickers && stickerDraft?.decoration.theme && stickerDrag.ghost && createPortal(<div className="sticker-ghost"
               data-theme={stickerDraft.decoration.theme} style={{ left: stickerDrag.ghost.x, top: stickerDrag.ghost.y }}>
               <Sticker theme={stickerDraft.decoration.theme} index={stickerDrag.ghost.index} transform={stickerDraft.decoration.transforms[stickerDrag.ghost.index]} />
@@ -960,10 +975,10 @@ export function Journal() {
             </section>}
         </> : signedOut ? <section className="welcome">
           <div className="welcome-copy">
-            <h1>Mỗi ngày một trang.</h1>
-            <p>Lưu ảnh và ghi chú trong cuốn sổ của bạn. Giữ cho riêng mình hoặc mời những người cùng chia sẻ kỷ niệm.</p>
+            <h1>Sổ ảnh<br />của bạn.</h1>
+            <p>Xếp ảnh và ghi chú theo ngày. Mở lại từng trang hoặc mời người thân cùng góp ảnh.</p>
             <div className="welcome-actions">
-              <button className="button primary" disabled={signingIn} onClick={() => void googleLogin()}>{signInLabel} <ArrowRight size={18} /></button>
+              <button className="button primary" disabled={signingIn} onClick={() => void googleLogin()}>{signingIn ? signInLabel : "Đăng nhập với Google"} <ArrowRight size={18} /></button>
               <a className="button outline" href="/?local=1">Xem sổ mẫu <BookOpen size={17} /></a>
             </div>
             <a className="welcome-privacy" href="/quyen-rieng-tu">Quyền riêng tư</a>
@@ -971,6 +986,7 @@ export function Journal() {
           <div className="welcome-book" aria-hidden="true">
             <div className="welcome-leaf"><img src="/demo/forest.jpg" alt="" /></div>
             <div className="welcome-leaf"><img src="/demo/lake.jpg" alt="" /></div>
+            <div className="welcome-photo-inset"><img src="/demo/morning.jpg" alt="" /></div>
           </div>
         </section> : <ReadingRoom own={ownerBooks} shared={sharedBooks} loading={booksLoading} onCreate={() => open("new")} onRead={choose} />}
       </main>

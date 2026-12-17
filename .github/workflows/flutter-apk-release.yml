@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'android-v*'
+      - 'android-ui-preview-*'
 
 permissions:
   contents: write
@@ -43,6 +44,7 @@ jobs:
           --dart-define=SUPABASE_URL=${{ vars.SUPABASE_URL }}
           --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ vars.SUPABASE_PUBLISHABLE_KEY }}
       - name: Create GitHub Release and attach APK
+        if: startsWith(github.ref_name, 'android-v')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -53,6 +55,13 @@ jobs:
             Các bản trước v1.0.5 dùng khóa ký tạm. Nếu còn ảnh trong hàng đợi bản cũ, hãy giữ ứng dụng đó trên máy để tránh mất ảnh.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Attach design review APK
+        if: startsWith(github.ref_name, 'android-ui-preview-')
+        uses: actions/upload-artifact@v4
+        with:
+          name: sokyniem-android-preview
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
       - name: Remove temporary signing key
         if: always()
         run: rm -f -- "$RUNNER_TEMP/sokyniem-release.p12"

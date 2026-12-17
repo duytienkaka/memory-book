@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { BookHeart, MailOpen, Plus, Leaf } from "lucide-react";
+import { ArrowUpRight, BookHeart, MailOpen, Plus } from "lucide-react";
 import type { Book } from "../lib/model";
 import { BookCover } from "./book-cover";
 
@@ -64,7 +64,7 @@ export function ReadingRoom({ own, shared, loading, onCreate, onRead }: {
   function shelf(items: Book[], sharedShelf = false) {
     const label = sharedShelf ? "Sổ được mời" : "Sổ của tôi";
     return <section className="room-shelf" aria-label={label}>
-      <h2>{sharedShelf ? <MailOpen size={16} /> : <BookHeart size={16} />}{label}</h2>
+      <h2>{sharedShelf ? <MailOpen size={16} /> : <BookHeart size={16} />}{label}<span>{items.length}</span></h2>
       <div className="room-book-row" data-shared={sharedShelf || undefined}>
         {loading ? <div className="room-loading" role="status" aria-label="Đang tải tủ sách">
           <span className="skeleton" /><span className="skeleton" /><span className="skeleton" />
@@ -77,8 +77,9 @@ export function ReadingRoom({ own, shared, loading, onCreate, onRead }: {
             data-cover-color={cover.color} disabled={Boolean(flight)} data-pulling={flight?.book.id === book.id || undefined}
             onClick={(event) => pull(book, event)} title={access ? `${book.title} · ${access}` : book.title}
             aria-label={book.title} aria-description={access}>
+            <span className="room-book-cover"><BookCover {...cover} /><ArrowUpRight size={15} aria-hidden="true" /></span>
             <strong>{book.title}</strong>
-            <BookCover {...cover} />
+            {sharedShelf && <small>{book.role === "viewer" ? "Chỉ xem" : "Có thể sửa"}</small>}
           </button>;
         })}
       </div>
@@ -89,8 +90,7 @@ export function ReadingRoom({ own, shared, loading, onCreate, onRead }: {
     <div className="room-layout">
       <div className="room-intro">
         <h1 id="room-title">Phòng đọc</h1>
-        <p>Chọn một cuốn sổ trên kệ để mở.</p>
-        <button className="button primary" type="button" disabled={Boolean(flight)} onClick={onCreate}><Plus size={17} /> Tạo sổ</button>
+        <button className="button primary" type="button" disabled={Boolean(flight)} onClick={onCreate}><Plus size={17} /> Tạo sổ mới</button>
         <div className="room-furniture" aria-hidden="true">
           <div className="room-window"><span /></div>
           <div className="room-table">
@@ -102,20 +102,7 @@ export function ReadingRoom({ own, shared, loading, onCreate, onRead }: {
       </div>
       <div className="room-cabinet" aria-label="Tủ sách">
         {shelf(own)}
-        <div className="room-display room-display-split" aria-hidden="true">
-          <div><span className="shelf-cat"><i /></span></div>
-          <div><span className="room-display-plant"><Leaf size={31} /><Leaf size={23} /><Leaf size={27} /></span></div>
-        </div>
         {shelf(shared, true)}
-        <div className="room-display room-display-split" aria-hidden="true">
-          <div />
-          <div><span className="room-display-stack" /></div>
-        </div>
-        <div className="room-display room-display-wide" aria-hidden="true"><div /></div>
-        <div className="room-display room-display-split" aria-hidden="true">
-          <div><span className="room-display-box" /></div>
-          <div />
-        </div>
       </div>
     </div>
     {flight && createPortal(<div className="room-opening" onAnimationEnd={(event) => {
