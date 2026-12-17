@@ -210,9 +210,12 @@
   .reading-room .room-shelf { padding: 12px 12px 13px; }
   .reading-room .room-book-row { min-height: 64px; gap: 12px; }
   .workspace.reader-workspace, .workspace.reader-workspace:has(.notebook) { padding-inline: 9px; }
+  .reader-workspace .book-meta:not([data-access])::before { display: none; }
+  .reader-workspace .feature-photo { min-height: 112px; }
   .shell .entry-dialog { border-radius: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .workspace .main[data-enter] { animation: none; }
   .reading-room .room-book { transition: none; }
   .reading-room .room-book:hover:not(:disabled) { transform: none; }
 }
