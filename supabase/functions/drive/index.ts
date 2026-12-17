@@ -258,8 +258,30 @@ Deno.serve(async request => {
     if (kind !== "drive" || page !== row.entry_id || !/^[\w-]+$/.test(id)) throw new Error("Invalid photo");
     const headers = await driveHeaders(uploader, account);
     const url = "https://www.googleapis.com/drive/v3/files/" + id + "?supportsAllDrives=true";
-    const info = await (await fetch(url + "&fields=trashed,mimeType", { headers })).json();
+    const wantsThumbnail = nativePhoto && args.get("size") === "thumbnail";
+    const fields = wantsThumbnail ? "trashed,mimeType,thumbnailLink" : "trashed,mimeType";
+    const info = await (await fetch(url + "&fields=" + fields, { headers })).json();
     if (info.trashed || !/^image\/(jpeg|png|gif|webp|avif)$/.test(info.mimeType)) throw new Error("Not an image");
+    if (wantsThumbnail && typeof info.thumbnailLink === "string" && URL.canParse(info.thumbnailLink)) {
+      const thumbnailUrl = new URL(info.thumbnailLink);
+      const trustedHost = thumbnailUrl.hostname === "drive.google.com" ||
+        /^lh\d+\.googleusercontent\.com$/.test(thumbnailUrl.hostname);
+      if (thumbnailUrl.protocol === "https:" && trustedHost && !thumbnailUrl.port &&
+          !thumbnailUrl.username && !thumbnailUrl.password) {
+        try {
+          const thumbnail = await fetch(thumbnailUrl, { headers, redirect: "error", signal: AbortSignal.timeout(5000) });
+          const type = thumbnail.headers.get("Content-Type")?.split(";")[0];
+          if (thumbnail.ok && type && Object.hasOwn(extensions, type)) {
+            return new Response(thumbnail.body, { headers: {
+              ...cors, "Content-Type": type, "X-Content-Type-Options": "nosniff", "X-Image-Variant": "thumbnail",
+            } });
+          }
+          await thumbnail.body?.cancel();
+        } catch {
+          // Drive may expire or redirect its thumbnail; serve the authorized original below.
+        }
+      }
+    }
     const image = await fetch(url + "&alt=media", { headers });
     if (!image.ok) throw new Error("Unavailable");
     return new Response(image.body, { headers: { ...cors, "Content-Type": info.mimeType, "X-Content-Type-Options": "nosniff" } });

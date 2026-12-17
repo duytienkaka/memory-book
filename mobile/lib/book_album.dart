@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -44,12 +46,19 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
   Future<List<_AlbumFrame>>? _photos;
   final _http = http.Client();
   StreamSubscription<AuthState>? _auth;
+  final _thumbnails = <String, Uint8List>{};
+  final _thumbnailJobs = <String, Future<Uint8List>>{};
+  final _thumbnailWaiters = Queue<Completer<void>>();
+  int _thumbnailSlots = 0;
+  int _thumbnailBytes = 0;
 
   @override
   void initState() {
     super.initState();
     _auth = widget.client.auth.onAuthStateChange.listen((_) {
       if (mounted && widget.client.auth.currentUser?.id != widget.userId) {
+        _thumbnails.clear();
+        _thumbnailBytes = 0;
         setState(() {
           _book = null;
           _photos = null;
@@ -127,7 +136,10 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
         : (left['id'] as String).compareTo(right['id'] as String);
   }
 
-  Future<Uint8List> _loadImage(_AlbumFrame photo) async {
+  Future<Uint8List> _loadImage(
+    _AlbumFrame photo, {
+    bool thumbnail = false,
+  }) async {
     _checkAccount();
     if (!photo.path.startsWith('drive:')) {
       final bytes = await widget.client.storage
@@ -135,12 +147,17 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
           .download(photo.path)
           .timeout(const Duration(seconds: 30));
       _checkAccount();
-      return bytes;
+      return thumbnail ? _resizeThumbnail(bytes) : bytes;
     }
     final session = widget.client.auth.currentSession;
     if (session == null) throw StateError('Bạn cần đăng nhập lại.');
-    final uri = Uri.parse('${widget.projectUrl}/functions/v1/drive')
-        .replace(queryParameters: {'action': 'photo', 'photo': photo.id});
+    final uri = Uri.parse('${widget.projectUrl}/functions/v1/drive').replace(
+      queryParameters: {
+        'action': 'photo',
+        'photo': photo.id,
+        if (thumbnail) 'size': 'thumbnail',
+      },
+    );
     final response = await _http
         .post(
           uri,
@@ -156,7 +173,110 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
         response.bodyBytes.isEmpty) {
       throw StateError('Không mở được ảnh.');
     }
-    return response.bodyBytes;
+    return thumbnail && response.headers['x-image-variant'] != 'thumbnail'
+        ? _resizeThumbnail(response.bodyBytes)
+        : response.bodyBytes;
+  }
+
+  Future<Uint8List> _resizeThumbnail(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodecWithSize(
+      await ui.ImmutableBuffer.fromUint8List(bytes),
+      getTargetSize: (width, height) {
+        if (width <= 360 && height <= 360) return const ui.TargetImageSize();
+        return width >= height
+            ? const ui.TargetImageSize(width: 360)
+            : const ui.TargetImageSize(height: 360);
+      },
+    );
+    try {
+      final frame = await codec.getNextFrame();
+      try {
+        final png = await frame.image.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        if (png == null) throw StateError('Không tạo được ảnh thu nhỏ.');
+        return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
+      } finally {
+        frame.image.dispose();
+      }
+    } finally {
+      codec.dispose();
+    }
+  }
+
+  Future<Uint8List> _loadThumbnail(_AlbumFrame photo) async {
+    _checkAccount();
+    final cached = _thumbnails.remove(photo.id);
+    if (cached != null) {
+      _thumbnails[photo.id] = cached;
+      return cached;
+    }
+    return _thumbnailJobs.putIfAbsent(photo.id, () => _fetchThumbnail(photo));
+  }
+
+  Future<Uint8List> _fetchThumbnail(_AlbumFrame photo) async {
+    if (_thumbnailSlots < 4) {
+      _thumbnailSlots++;
+    } else {
+      final waiter = Completer<void>();
+      _thumbnailWaiters.addFirst(waiter);
+      await waiter.future;
+    }
+    try {
+      if (!mounted) throw StateError('Album đã đóng.');
+      final bytes = await _loadImage(photo, thumbnail: true);
+      _checkAccount();
+      if (mounted && bytes.length <= 4 * 1024 * 1024) {
+        _thumbnails[photo.id] = bytes;
+        _thumbnailBytes += bytes.length;
+        while (_thumbnails.length > 64 || _thumbnailBytes > 4 * 1024 * 1024) {
+          _thumbnailBytes -= _thumbnails.remove(_thumbnails.keys.first)!.length;
+        }
+      }
+      return bytes;
+    } finally {
+      _thumbnailJobs.remove(photo.id);
+      if (_thumbnailWaiters.isNotEmpty) {
+        _thumbnailWaiters.removeFirst().complete();
+      } else {
+        _thumbnailSlots--;
+      }
+    }
+  }
+
+  void _showPhoto(AlbumBook book, List<_AlbumFrame> photos, int startIndex) {
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (context) => StreamBuilder<AuthState>(
+            stream: widget.client.auth.onAuthStateChange,
+            builder: (context, _) => Scaffold(
+              backgroundColor: _background,
+              appBar: AppBar(
+                backgroundColor: _background,
+                foregroundColor: _ink,
+                surfaceTintColor: Colors.transparent,
+                title: Text(
+                  book.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              body: SafeArea(
+                top: false,
+                child: widget.client.auth.currentUser?.id != widget.userId
+                    ? _albumMessage('Hãy đăng nhập lại để xem album.')
+                    : _AlbumViewer(
+                        photos: photos,
+                        initialIndex: startIndex,
+                        loadImage: _loadImage,
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -214,7 +334,11 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
                     if (photos.isEmpty) {
                       return _albumMessage('Sổ này chưa có ảnh.');
                     }
-                    return _AlbumViewer(photos: photos, loadImage: _loadImage);
+                    return _AlbumGrid(
+                      photos: photos,
+                      loadThumbnail: _loadThumbnail,
+                      open: (index) => _showPhoto(book, photos, index),
+                    );
                   },
                 ),
         ),
@@ -288,10 +412,179 @@ class _AlbumFrame {
   String get dateLabel => '${day.day}/${day.month}/${day.year}';
 }
 
-class _AlbumViewer extends StatefulWidget {
-  const _AlbumViewer({required this.photos, required this.loadImage});
+class _AlbumGrid extends StatelessWidget {
+  const _AlbumGrid({
+    required this.photos,
+    required this.loadThumbnail,
+    required this.open,
+  });
 
   final List<_AlbumFrame> photos;
+  final Future<Uint8List> Function(_AlbumFrame) loadThumbnail;
+  final ValueChanged<int> open;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 5.0;
+      final columns = (constraints.maxWidth / 115).floor().clamp(2, 6);
+      final rows = <({int first, int size, bool heading})>[];
+      for (var first = 0; first < photos.length;) {
+        final end = first + photos[first].count;
+        rows.add((first: first, size: 0, heading: true));
+        for (var start = first; start < end; start += columns) {
+          rows.add((
+            first: start,
+            size: (end - start).clamp(1, columns),
+            heading: false,
+          ));
+        }
+        first = end;
+      }
+      return ListView.builder(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
+        itemCount: rows.length,
+        itemBuilder: (context, rowIndex) {
+          final row = rows[rowIndex];
+          if (row.heading) {
+            final first = photos[row.first];
+            return Padding(
+              padding: EdgeInsets.fromLTRB(3, rowIndex == 0 ? 2 : 14, 3, 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      first.dateLabel,
+                      style: const TextStyle(
+                        color: _ink,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${first.count} ảnh',
+                    style: const TextStyle(color: _accent, fontSize: 12),
+                  ),
+                ],
+              ),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.only(bottom: gap),
+            child: Row(
+              children: List.generate(columns, (column) {
+                final index = row.first + column;
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      right: column == columns - 1 ? 0 : gap,
+                    ),
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: column < row.size
+                          ? _AlbumTile(
+                              key: ValueKey(photos[index].id),
+                              photo: photos[index],
+                              loadThumbnail: loadThumbnail,
+                              onTap: () => open(index),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                );
+              }),
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
+class _AlbumTile extends StatefulWidget {
+  const _AlbumTile({
+    super.key,
+    required this.photo,
+    required this.loadThumbnail,
+    required this.onTap,
+  });
+
+  final _AlbumFrame photo;
+  final Future<Uint8List> Function(_AlbumFrame) loadThumbnail;
+  final VoidCallback onTap;
+
+  @override
+  State<_AlbumTile> createState() => _AlbumTileState();
+}
+
+class _AlbumTileState extends State<_AlbumTile> {
+  late final _thumbnail = widget.loadThumbnail(widget.photo);
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(6),
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(
+          color: _surface,
+          child: FutureBuilder<Uint8List>(
+            future: _thumbnail,
+            builder: (context, snapshot) {
+              final bytes = snapshot.data;
+              if (bytes == null) {
+                return Center(
+                  child: Icon(
+                    snapshot.hasError
+                        ? Icons.broken_image_outlined
+                        : Icons.photo_outlined,
+                    color: const Color(0xFFB4C3B9),
+                    size: 20,
+                  ),
+                );
+              }
+              return Image.memory(
+                bytes,
+                fit: BoxFit.cover,
+                cacheWidth: 360,
+                excludeFromSemantics: true,
+                errorBuilder: (context, error, stack) => const Center(
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    color: _accent,
+                    size: 20,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        Semantics(
+          button: true,
+          label:
+              'Mở ảnh ${widget.photo.index + 1} ngày ${widget.photo.dateLabel}',
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(onTap: widget.onTap),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _AlbumViewer extends StatefulWidget {
+  const _AlbumViewer({
+    required this.photos,
+    required this.initialIndex,
+    required this.loadImage,
+  });
+
+  final List<_AlbumFrame> photos;
+  final int initialIndex;
   final Future<Uint8List> Function(_AlbumFrame) loadImage;
 
   @override
@@ -299,8 +592,8 @@ class _AlbumViewer extends StatefulWidget {
 }
 
 class _AlbumViewerState extends State<_AlbumViewer> {
-  final _pages = PageController();
-  int _index = 0;
+  late final _pages = PageController(initialPage: widget.initialIndex);
+  late int _index = widget.initialIndex;
 
   Future<void> _chooseDay() async {
     final dates = widget.photos.indexed
