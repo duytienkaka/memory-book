@@ -4,6 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseKeystorePath = providers.environmentVariable("SOKYNIEM_KEYSTORE_PATH").orNull
+val releaseKeystorePassword = providers.environmentVariable("SOKYNIEM_KEYSTORE_PASSWORD").orNull
+
 android {
     namespace = "vn.sokyniem.app"
     compileSdk = flutter.compileSdkVersion
@@ -29,11 +32,23 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseKeystorePath != null) {
+            create("distribution") {
+                storeFile = file(releaseKeystorePath)
+                storeType = "pkcs12"
+                storePassword = requireNotNull(releaseKeystorePassword)
+                keyAlias = "sokyniem"
+                keyPassword = releaseKeystorePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(
+                if (releaseKeystorePath != null) "distribution" else "debug"
+            )
         }
     }
 }

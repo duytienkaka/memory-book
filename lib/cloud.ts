@@ -42,13 +42,15 @@ export async function cloudBooks(user: User): Promise<Book[]> {
 
 export async function cloudEntries(bookId: string): Promise<Entry[]> {
   const { data, error } = await database().from("entries")
-    .select("id,day,note,theme,decoration,entry_photos(id,path,added_at)").eq("book_id", bookId).order("day");
+    .select("id,day,note,theme,decoration,entry_photos(id,path,added_at,sort_order)").eq("book_id", bookId).order("day");
   if (error) throw error;
   return data.map((entry) => ({
     id: entry.id, day: entry.day, note: entry.note,
     theme: isEntryTheme(entry.theme) ? entry.theme : null,
     decoration: entryDecoration(isEntryTheme(entry.theme) ? entry.theme : null, entry.decoration),
-    photos: entry.entry_photos.sort((a, b) => a.added_at.localeCompare(b.added_at) || a.id.localeCompare(b.id))
+    photos: entry.entry_photos.sort((a, b) =>
+      (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity) ||
+      a.added_at.localeCompare(b.added_at) || a.id.localeCompare(b.id))
       .map((photo) => ({ id: photo.id, url: photo.path })),
   }));
 }
@@ -140,10 +142,10 @@ export async function saveCloudEntry(bookId: string, day: string, note: string |
 }
 
 export async function saveCloudBookDriveEntry(bookId: string, day: string, note: string | null,
-  uploads: string[], removed: string[], decoration?: EntryDecoration) {
-  const { error } = await database().rpc("save_book_drive_entry", {
+  uploads: string[], removed: string[], ordered: string[], decoration?: EntryDecoration) {
+  const { error } = await database().rpc("save_ordered_book_drive_entry", {
     target: bookId, page_day: day, page_note: note, upload_ids: uploads, removed_ids: removed,
-    page_theme: decoration?.theme ?? null, page_decoration: decoration ?? null,
+    page_theme: decoration?.theme ?? null, page_decoration: decoration ?? null, ordered_ids: ordered,
   });
   if (error) throw error;
 }

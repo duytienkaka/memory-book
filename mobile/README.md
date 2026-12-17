@@ -11,7 +11,7 @@ flutter pub get
 flutter run --dart-define-from-file=secrets.json
 ```
 
-Đăng nhập sử dụng Google OAuth qua Supabase với deep link `sokyniem://auth/callback`. App tải sổ và quyền thành viên từ Supabase, cho nhập mã hoặc quét QR lời mời. Có thể tạo sổ mới ngay trên điện thoại. Cần chọn sổ trước khi chụp; ảnh được gắn với ngày chụp tại thời điểm hiện tại. Sổ chỉ có quyền xem không thể nhận ảnh mới.
+Đăng nhập sử dụng Google OAuth qua Supabase với deep link `sokyniem://auth/callback`. App mở thẳng camera, hỗ trợ tạo sổ, nhập mã và quét QR lời mời. Sau khi chụp, chọn sổ để lưu vào ngày chụp. App đưa sổ dùng gần nhất lên đầu và tiếp tục cho chụp trong lúc gửi ảnh. Sổ chỉ có quyền xem không thể nhận ảnh mới.
 
 Mục **Cài đặt** hiển thị tài khoản, phiên bản ứng dụng, cho kiểm tra bản cập nhật và đăng xuất. Trên Android, bản mới được tải ngay trong app rồi chuyển sang trình cài đặt của hệ thống; Android vẫn yêu cầu xác nhận cài đặt và có thể yêu cầu bật quyền cài ứng dụng từ nguồn này.
 
@@ -23,7 +23,7 @@ Chủ sổ đặt thư mục trên web tại **Tùy chọn sổ → Thư mục l
 
 Workflow `.github/workflows/flutter-apk-release.yml` tạo GitHub Release và đính kèm APK Android khi push tag có dạng `android-vX.Y.Z`. Các Actions variables `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY` đã được cấu hình trong repository. Khi mở app, app tự kiểm tra GitHub Releases; nếu có phiên bản mới sẽ hiện nút tải APK.
 
-APK dùng debug signing để cài thử qua sideload. Trước khi phát hành công khai/Play Store, cần tạo và lưu keystore ký release ổn định trong GitHub Actions secrets.
+Các APK phát hành từ v1.0.5 dùng cùng khóa ký qua GitHub Actions secrets `ANDROID_RELEASE_KEYSTORE_BASE64` và `ANDROID_RELEASE_KEYSTORE_PASSWORD`. APK từ v1.0.4 trở về trước dùng khóa tạm, nên Android không cài đè v1.0.5 lên các bản đó. Gỡ app sẽ xóa ảnh còn trong hàng đợi trên thiết bị.
 
 Flutter phát hành binary mới thay vì JavaScript OTA. Khi có release Android mới, app có thể thông báo và mở trang tải APK; người dùng xác nhận cài đặt Android.
 

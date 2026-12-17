@@ -23,7 +23,21 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze lib
+      - name: Restore Android signing key
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          SOKYNIEM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGNING_KEY"
+          test -n "$SOKYNIEM_KEYSTORE_PASSWORD"
+          umask 077
+          keystore="$RUNNER_TEMP/sokyniem-release.p12"
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$keystore"
+          printf 'SOKYNIEM_KEYSTORE_PATH=%s\n' "$keystore" >> "$GITHUB_ENV"
       - name: Build Android APK
+        env:
+          SOKYNIEM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
         run: >-
           flutter build apk --release
           --dart-define=SUPABASE_URL=${{ vars.SUPABASE_URL }}
@@ -35,6 +49,10 @@ jobs:
           name: Sổ Kỷ Niệm Android ${{ github.ref_name }}
           files: mobile/build/app/outputs/flutter-apk/app-release.apk
           body: |
-            Bản Android thử nghiệm. Tải `app-release.apk` về điện thoại để cài đặt.
+            Tải `app-release.apk` về điện thoại để cài đặt.
+            Các bản trước v1.0.5 dùng khóa ký tạm. Nếu còn ảnh trong hàng đợi bản cũ, hãy giữ ứng dụng đó trên máy để tránh mất ảnh.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/sokyniem-release.p12"

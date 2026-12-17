@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, BookHeart, BookOpen, CircleAlert, Clock3, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FolderOpen, FolderPlus, Image as ImageIcon, ImagePlus, LibraryBig, LoaderCircle, LockKeyhole, LogOut, MailOpen, NotebookTabs, Pencil, Plus, Trash2, Upload, UserRound, UserRoundPlus, UsersRound, X, RotateCw } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookHeart, BookOpen, CircleAlert, Clock3, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FolderOpen, FolderPlus, Image as ImageIcon, ImagePlus, LibraryBig, LoaderCircle, LockKeyhole, LogOut, MailOpen, NotebookTabs, Pencil, Plus, Trash2, Upload, UserRound, UserRoundPlus, UsersRound, X, RotateCw } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { answerCloudInvite, cloud, hasCloud, cloudBookMembers, cloudBooks, cloudEntries, createCloudBook, deleteCloudBook, deleteCloudEntry, leaveCloudBook, makeCloudInvite, manageCloudBookMember, peekCloudInvite, saveCloudBookDriveEntry, saveCloudEntry, saveCloudStickers, signInWithGoogle, signedPhoto, updateCloudBook, updateCloudBookCover } from "../lib/cloud";
 import { bindBookDriveFolder, bookDriveFolder, chooseFolder, chooseImages, connect, connected, createFolder, disconnect, downloadDriveImage, driveConfigured, driveImage, imageTypes, prepareGoogle, upload, uploadBookPhoto, type DriveItem, type Folder } from "../lib/drive";
@@ -20,6 +20,10 @@ type Turn = { from: number; direction: "forward" | "backward" };
 type UploadRow = { key: string; file: File } & (
   { status: "waiting" | "uploading" } | { status: "uploaded"; id: string } | { status: "failed"; message: string }
 );
+type DraftPhoto =
+  | { key: string; kind: "existing"; photo: Photo }
+  | { key: string; kind: "drive"; item: DriveItem }
+  | { key: string; kind: "file"; row: UploadRow };
 type Notice = { text: string; tone: "success" | "error" | "info" };
 
 function ReaderSkeleton({ label }: { label: string }) {
@@ -113,6 +117,8 @@ export function Journal() {
   const [folder, setFolder] = useState<Folder>();
   const [driveSession, setDriveSession] = useState(0);
   const [entryFiles, setEntryFiles] = useState<UploadRow[]>([]);
+  const [photoOrder, setPhotoOrder] = useState<string[]>([]);
+  const [dropActive, setDropActive] = useState(false);
   const [transfer, setTransfer] = useState<"upload" | "save" | null>(null);
   const [busy, setBusy] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
@@ -149,6 +155,18 @@ export function Journal() {
   const total = entryFiles.length + picked.length;
   const failed = entryFiles.filter((row) => row.status === "failed").length;
   const uploaded = entryFiles.filter((row) => row.status === "uploaded").length;
+  const previousPhotos = entries.find((item) => item.day === entryDay)?.photos ?? [];
+  const draftPhotos = new Map<string, DraftPhoto>();
+  for (const photo of previousPhotos) {
+    if (!removed.includes(photo.id)) draftPhotos.set(photo.id, { key: photo.id, kind: "existing", photo });
+  }
+  for (const item of picked) {
+    const key = "drive:" + item.id;
+    draftPhotos.set(key, { key, kind: "drive", item });
+  }
+  for (const row of entryFiles) draftPhotos.set(row.key, { key: row.key, kind: "file", row });
+  const orderedPhotos = [...new Set([...photoOrder, ...draftPhotos.keys()])]
+    .flatMap(key => draftPhotos.get(key) ?? []);
   useEffect(() => {
     if (transfer === "upload") attachments.current?.querySelector("h3")?.scrollIntoView({ block: "nearest" });
     if (!transfer && failed) attachments.current?.querySelector(".attachment-failed")?.scrollIntoView({ block: "nearest" });
@@ -291,6 +309,7 @@ export function Journal() {
     const draft = entryDecoration(page.theme ?? null, page.decoration);
     setSelectedSticker(null);
     setProblem("");
+    setDropActive(false);
     setNotice(null);
     setStickerDraft({ pageId: page.id, decoration: draft });
   }
@@ -340,6 +359,7 @@ export function Journal() {
     if (bookMenu.current) bookMenu.current.open = false;
     opener.current = trigger;
     setProblem("");
+    setDropActive(false);
     setNotice(null);
     setCode("");
     setInvitation(undefined);
@@ -364,6 +384,8 @@ export function Journal() {
 
   function selectEntryDay(day: string) {
     setEntryDay(day);
+    setPhotoOrder([]);
+    setRemoved([]);
     const page = entries.find((item) => item.day === day);
     setDecoration(entryDecoration(page?.theme ?? null, page?.decoration));
   }
@@ -586,6 +608,30 @@ export function Journal() {
     setEntryFiles((files) => files.map((item) => item.key === row.key ? row : item));
   }
 
+  function movePhoto(index: number, offset: -1 | 1) {
+    const order = orderedPhotos.map(photo => photo.key);
+    const next = index + offset;
+    if (next < 0 || next >= order.length) return;
+    [order[index], order[next]] = [order[next], order[index]];
+    setPhotoOrder(order);
+  }
+
+  function attachFiles(files: FileList | null) {
+    if (!files?.length || busy) return;
+    if (total + files.length > 12) {
+      setProblem("Bạn có thể thêm tối đa 12 ảnh mỗi lần.");
+      return;
+    }
+    const selected = Array.from(files);
+    if (selected.some(file => !imageTypes.split(",").includes(file.type) || !file.size || file.size > 25 * 1024 * 1024)) {
+      setProblem("Chọn ảnh JPG, PNG, WebP, AVIF hoặc GIF, mỗi ảnh tối đa 25 MB.");
+      return;
+    }
+    const rows: UploadRow[] = selected.map(file => ({ key: crypto.randomUUID(), file, status: "waiting" }));
+    setProblem("");
+    setEntryFiles(current => [...current, ...rows]);
+  }
+
   async function uploadOne(row: UploadRow) {
     const { key, file } = row;
     updateUpload({ key, file, status: "uploading" });
@@ -624,7 +670,7 @@ export function Journal() {
       if (!note && !total && !previous?.photos.some((photo) => !removed.includes(photo.id))) {
         throw new Error("Hãy giữ lại ít nhất một ảnh hoặc ghi chú cho ngày này.");
       }
-      if (!updateNote && !updateDecoration && !total && !removed.length) {
+      if (!updateNote && !updateDecoration && !total && !removed.length && !photoOrder.length) {
         setPanel(null);
         return;
       }
@@ -632,19 +678,25 @@ export function Journal() {
       if (total && (cloud ? !storageFolder : !folder)) throw new Error("Chủ sổ cần thiết lập thư mục Drive trước khi lưu ảnh.");
       const pending = entryFiles.filter((row) => row.status !== "uploaded");
       if (!cloud && pending.length && !connected()) throw new Error("Hãy kết nối lại Drive để tải các ảnh đang chờ.");
-      const ids = picked.map((file) => file.id);
+      const uploadedByKey = new Map(picked.map(item => ["drive:" + item.id, item.id]));
+      for (const row of entryFiles) if (row.status === "uploaded") uploadedByKey.set(row.key, row.id);
       if (pending.length) setTransfer("upload");
-      for (const row of entryFiles) {
-        const id = row.status === "uploaded" ? row.id : await uploadOne(row);
-        if (id) ids.push(id);
+      for (let start = 0; start < pending.length; start += 2) {
+        const batch = pending.slice(start, start + 2);
+        const results = await Promise.all(batch.map(row => uploadOne(row)));
+        results.forEach((id, index) => { if (id) uploadedByKey.set(batch[index].key, id); });
       }
-      if (ids.length !== total) {
+      if (uploadedByKey.size !== total) {
         setTransfer(null);
         return;
       }
       setTransfer("save");
       if (cloud && user) {
-        if (ids.length) await saveCloudBookDriveEntry(book.id, day, updateNote ? note : null, ids, removed, updateDecoration ? decoration : undefined);
+        if (total || photoOrder.length) {
+          const ids = orderedPhotos.flatMap(photo => uploadedByKey.get(photo.key) ?? []);
+          const order = orderedPhotos.map(photo => uploadedByKey.get(photo.key) ?? photo.key);
+          await saveCloudBookDriveEntry(book.id, day, updateNote ? note : null, ids, removed, order, updateDecoration ? decoration : undefined);
+        }
         else await saveCloudEntry(book.id, day, updateNote ? note : null, null, [], removed, updateDecoration ? decoration : undefined);
         setPageIndex([...new Set([...entries.map((item) => item.day), day])].sort().indexOf(day));
         setRevision((value) => value + 1);
@@ -654,11 +706,21 @@ export function Journal() {
             if (item.id !== book.id) return item;
             const previous = item.entries.find((page) => page.day === day);
             const kept = (previous?.photos ?? []).filter((photo) => !removed.includes(photo.id));
-            const photos = ids.map((id) => ({ id: crypto.randomUUID(), url: "drive:" + folder?.account + ":" + id }))
-              .filter((photo) => !kept.some((existing) => existing.url === photo.url));
+            const existingById = new Map(kept.map(photo => [photo.id, photo]));
+            const shown = new Set<string>();
+            const photos = orderedPhotos.flatMap(draft => {
+              const file = uploadedByKey.get(draft.key);
+              const url = "drive:" + folder?.account + ":" + file;
+              const photo = file
+                ? kept.find(existing => existing.url === url) ?? { id: crypto.randomUUID(), url }
+                : existingById.get(draft.key);
+              if (!photo || shown.has(photo.url)) return [];
+              shown.add(photo.url);
+              return [photo];
+            });
             const updated = {
               id: previous?.id ?? crypto.randomUUID(), day, note: updateNote ? note : previous?.note ?? "",
-              photos: [...kept, ...photos],
+              photos: [...photos, ...kept.filter(photo => !shown.has(photo.url))],
               theme: updateDecoration ? decoration.theme : previous?.theme,
               decoration: updateDecoration ? decoration : previous?.decoration,
             };
@@ -1064,20 +1126,6 @@ export function Journal() {
 
             <div className="entry-media">
               <h3 className="media-heading"><ImageIcon size={18} aria-hidden="true" /> Ảnh trên trang</h3>
-              {panel === "edit" && entry.photos.length > 0 && <section className="existing-photos" aria-label="Ảnh trên trang">
-                <div className="edit-photos">
-                {entry.photos.map((photo, i) => {
-                  const excluded = removed.includes(photo.id);
-                  return <button key={photo.id} type="button" disabled={busy}
-                    aria-label={(excluded ? "Hoàn tác bỏ ảnh " : "Bỏ ảnh ") + (i + 1)}
-                    aria-pressed={excluded}
-                    onClick={() => setRemoved((ids) => excluded ? ids.filter((id) => id !== photo.id) : [...ids, photo.id])}>
-                    <Picture photo={photo} alt={"Ảnh " + (i + 1)} /><span>{excluded ? "Hoàn tác" : <X size={16} />}</span>
-                  </button>;
-                })}
-                </div>
-              </section>}
-              {removed.length > 0 && <p className="form-hint">Khi lưu, {removed.length} ảnh sẽ được gỡ khỏi trang này.</p>}
               <fieldset className="drive-box" disabled={busy}>
                 <legend className="sr-only">Nguồn ảnh</legend>
                 {cloud ? <p className="form-hint">{storageFolder
@@ -1109,15 +1157,26 @@ export function Journal() {
                       if (items.length + entryFiles.length > 12) throw new Error("Bạn có thể chọn tối đa 12 ảnh mỗi lần.");
                       if (items.length) setPicked([...new Map(items.map((item) => [item.id, item])).values()]);
                     })}><ImagePlus size={17} /> Chọn ảnh trên Drive</button>}
-                    {cloud || linked && linked.writable ? <label className="file-label"><Upload size={18} /> Tải ảnh từ thiết bị
-                      <input type="file" name="photos" accept={imageTypes} multiple onChange={(event) => {
-                        const chosen: UploadRow[] = Array.from(event.target.files ?? [], file => ({ key: crypto.randomUUID(), file, status: "waiting" }));
-                        if (total + chosen.length > 12) setProblem("Bạn có thể chọn tối đa 12 ảnh mỗi lần.");
-                        else {
-                          setProblem("");
-                          setEntryFiles((rows) => [...rows, ...chosen]);
-                        }
-                        event.target.value = "";
+                    {cloud || linked && linked.writable ? <label
+                      className={"file-label photo-drop" + (dropActive ? " photo-drop-active" : "")}
+                      onDragOver={event => {
+                        if (!event.dataTransfer.types.includes("Files")) return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = busy ? "none" : "copy";
+                        if (!busy) setDropActive(true);
+                      }}
+                      onDragLeave={event => {
+                        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropActive(false);
+                      }}
+                      onDrop={event => {
+                        event.preventDefault();
+                        setDropActive(false);
+                        attachFiles(event.dataTransfer.files);
+                      }}
+                    ><Upload size={18} /><span><strong>Chọn ảnh từ thiết bị</strong><small>Hoặc thả tối đa 12 ảnh vào đây</small></span>
+                      <input type="file" name="photos" accept={imageTypes} multiple onChange={event => {
+                        attachFiles(event.currentTarget.files);
+                        event.currentTarget.value = "";
                       }} />
                     </label> : <p className="form-hint">Thư mục này chỉ cho phép đọc.</p>}
                   </div>
@@ -1125,35 +1184,51 @@ export function Journal() {
                 </>}
               </fieldset>
 
-              {total > 0 && <section ref={attachments} className="attachment-list" aria-label="Ảnh đã chọn">
-                <h3>Ảnh đã chọn <span>{uploaded + picked.length}/{total} sẵn sàng</span></h3>
+              {orderedPhotos.length > 0 && <section ref={attachments} className="attachment-list" aria-label="Thứ tự ảnh">
+                <h3>Thứ tự ảnh {total > 0 && <span>{uploaded + picked.length}/{total} ảnh mới sẵn sàng</span>}</h3>
                 {failed > 0 && <p className="attachment-help" role="status">Thử lại hoặc bỏ ảnh lỗi để lưu kỷ niệm.</p>}
                 <ul>
-                  {picked.map((item) => <li key={"drive:" + item.id} className="attachment-row">
-                    <span className="attachment-icon" aria-hidden="true"><ImageIcon size={24} /></span>
-                    <div className="attachment-detail"><strong>{item.name}</strong><span className="upload-success"><Check size={14} /> Sẵn trên Drive</span></div>
-                    <button className="icon-button quiet" type="button" disabled={busy} aria-label={"Bỏ " + item.name}
-                      onClick={() => setPicked(picked.filter((photo) => photo.id !== item.id))}><X size={17} /></button>
-                  </li>)}
-                  {entryFiles.map((row) => <li key={row.key} className={"attachment-row attachment-" + row.status}>
-                    <FilePrint file={row.file} />
-                    <div className="attachment-detail">
-                      <strong>{row.file.name}</strong>
-                      <span role="status" className={row.status === "uploaded" ? "upload-success" : undefined}>
-                        {row.status === "waiting" && <><Clock3 size={14} /> Chờ tải lên</>}
-                        {row.status === "uploading" && <><LoaderCircle size={14} className="spinner" /> Đang tải lên Drive</>}
-                        {row.status === "uploaded" && <><Check size={14} /> Đã tải lên Drive</>}
-                        {row.status === "failed" && <><CircleAlert size={14} /> Tải thất bại</>}
-                      </span>
-                      {row.status === "failed" && <small>{row.message}</small>}
-                    </div>
-                    {row.status === "failed" && <button className="button outline retry-button" type="button" disabled={busy}
-                      aria-label={"Thử lại " + row.file.name} onClick={() => void retryUpload(row)}><RotateCw size={15} /> Thử lại</button>}
-                    <button className="icon-button quiet" type="button" disabled={busy} aria-label={"Bỏ " + row.file.name}
-                      onClick={() => setEntryFiles((items) => items.filter((item) => item.key !== row.key))}><X size={17} /></button>
-                  </li>)}
+                  {orderedPhotos.map((draft, index) => {
+                    const row = draft.kind === "file" ? draft.row : undefined;
+                    const name = draft.kind === "existing" ? "Ảnh trên trang" : draft.kind === "drive" ? draft.item.name : draft.row.file.name;
+                    const status = row?.status;
+                    return <li key={draft.key} className={"attachment-row sortable-photo attachment-" + (status ?? "ready")}>
+                      {draft.kind === "existing" ? <div className="attachment-thumb"><Picture photo={draft.photo} alt="" /></div>
+                        : row ? <FilePrint file={row.file} />
+                        : <span className="attachment-icon" aria-hidden="true"><ImageIcon size={24} /></span>}
+                      <div className="attachment-detail">
+                        <strong>{name}</strong>
+                        {index === 0 && <small>Ảnh đầu tiên trên trang</small>}
+                        <span role="status" className={status === "uploaded" ? "upload-success" : undefined}>
+                          {status === "waiting" && <><Clock3 size={14} /> Chờ tải lên</>}
+                          {status === "uploading" && <><LoaderCircle size={14} className="spinner" /> Đang tải lên Drive</>}
+                          {status === "uploaded" && <><Check size={14} /> Đã tải lên Drive</>}
+                          {status === "failed" && <><CircleAlert size={14} /> Tải thất bại</>}
+                          {draft.kind === "drive" && <><Check size={14} /> Sẵn trên Drive</>}
+                        </span>
+                        {row?.status === "failed" && <small>{row.message}</small>}
+                      </div>
+                      <div className="photo-order-actions">
+                        {row?.status === "failed" && <button className="icon-button quiet" type="button" disabled={busy}
+                          aria-label={"Thử lại " + name} onClick={() => void retryUpload(row)}><RotateCw size={16} /></button>}
+                        <button className="icon-button quiet" type="button" disabled={busy || index === 0}
+                          aria-label={"Đưa ảnh " + (index + 1) + " lên"} onClick={() => movePhoto(index, -1)}><ArrowUp size={16} /></button>
+                        <button className="icon-button quiet" type="button" disabled={busy || index === orderedPhotos.length - 1}
+                          aria-label={"Đưa ảnh " + (index + 1) + " xuống"} onClick={() => movePhoto(index, 1)}><ArrowDown size={16} /></button>
+                        <button className="icon-button quiet" type="button" disabled={busy} aria-label={"Bỏ ảnh " + (index + 1)} onClick={() => {
+                          if (draft.kind === "existing") setRemoved(ids => [...ids, draft.photo.id]);
+                          else if (draft.kind === "drive") setPicked(items => items.filter(item => item.id !== draft.item.id));
+                          else setEntryFiles(items => items.filter(item => item.key !== draft.key));
+                        }}><X size={17} /></button>
+                      </div>
+                    </li>;
+                  })}
                 </ul>
               </section>}
+              {removed.length > 0 && <div className="form-hint removed-photos">
+                <span>{removed.length} ảnh sẽ được gỡ khỏi trang.</span>
+                <button className="button outline" type="button" disabled={busy} onClick={() => setRemoved([])}>Hoàn tác</button>
+              </div>}
               {notice && <p className="entry-message" role="status"><Check size={17} />{notice.text}</p>}
             </div>
           </div>

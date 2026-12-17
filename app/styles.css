@@ -711,6 +711,18 @@ dialog::backdrop { background: #152b28a6; }
 .attachment-detail small { display: block; margin-top: 3px; }
 .attachment-row .retry-button { padding-inline: 8px; }
 .attachment-row .icon-button.quiet { border-color: transparent; }
+.drive-sources .photo-drop { flex: 1 1 100%; min-height: 74px; border-style: dashed; }
+.photo-drop small { display: block; margin-top: 3px; color: var(--muted); }
+.drive-sources .photo-drop-active { background: var(--tint); outline: 2px solid var(--accent); outline-offset: -2px; }
+.photo-order-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 160px; }
+.photo-order-actions .icon-button { width: 34px; min-height: 36px; }
+.sortable-photo .attachment-thumb { width: 44px; height: 44px; flex: 0 0 44px; overflow: hidden; border-radius: 8px; }
+.sortable-photo .attachment-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.removed-photos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 540px) {
+  .photo-order-actions { max-width: 88px; }
+  .photo-order-actions .icon-button { width: 44px; min-height: 44px; }
+}
 .attachment-help { color: var(--danger); font-size: 13px; margin: 5px 0 0; }
 .spinner { animation: spin .85s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
