@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookHeart, BookOpen, CircleAlert, Clock3, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FolderOpen, FolderPlus, Image as ImageIcon, ImagePlus, LibraryBig, LoaderCircle, LockKeyhole, LogOut, MailOpen, NotebookTabs, Pencil, Plus, Trash2, Upload, UserRound, UserRoundPlus, UsersRound, X, RotateCw } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { answerCloudInvite, cloud, hasCloud, cloudBookMembers, cloudBooks, cloudEntries, createCloudBook, deleteCloudBook, deleteCloudEntry, leaveCloudBook, makeCloudInvite, manageCloudBookMember, peekCloudInvite, saveCloudBookDriveEntry, saveCloudEntry, saveCloudStickers, signInWithGoogle, signedPhoto, updateCloudBook, updateCloudBookCover } from "../lib/cloud";
-import { bindBookDriveFolder, bookDriveFolder, chooseFolder, chooseImages, connect, connected, createFolder, disconnect, downloadDriveImage, driveConfigured, driveImage, imageTypes, prepareGoogle, upload, uploadBookPhoto, type DriveItem, type Folder } from "../lib/drive";
+import { bindBookDriveFolder, bookDriveFolder, chooseFolder, chooseImages, connect, connected, createFolder, disconnect, downloadDriveImage, driveConfigured, driveImage, ensureBookDriveFolder, imageTypes, prepareGoogle, registerGoogleDrive, upload, uploadBookPhoto, type DriveItem, type Folder } from "../lib/drive";
 import { changeDemo, readDemo } from "../lib/local";
 import { bookCoverColors, dateLabel, demoInvitation, entryDecoration, initialDemo, isBookCoverColor, isEntryTheme, joinDemo, localDay, stickerNames, stickerTransform, type Book, type BookCoverColor, type BookMember, type Entry, type EntryDecoration as Decoration, type Invitation, type Photo, type StickerCorner } from "../lib/model";
 import { Sticker, ThemeStamps } from "./theme-stamps";
@@ -130,6 +130,7 @@ export function Journal() {
   const attachments = useRef<HTMLElement>(null);
   const timeline = useRef<HTMLOListElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const driveRegistration = useRef<{ userId: string; token: string; done: Promise<void> } | null>(null);
   const mainContent = useRef<HTMLElement>(null);
   const [showBookInfo, setShowBookInfo] = useState(false);
   const bookMenu = useRef<HTMLDetailsElement>(null);
@@ -154,15 +155,21 @@ export function Journal() {
   const folderKey = "drive-folder:" + (user?.id ?? "local") + ":" + active;
   const linked = connected() && folder;
   const storageFolder = bookDrive?.id === active ? bookDrive?.name : undefined;
+  const maySetUpDrive = book?.role === "owner" || book?.role === "editor";
   useEffect(() => {
     if (!cloud || !user || !active) return;
     let current = true;
-    bookDriveFolder(active).then(
+    bookDriveFolder(active).then(async name => {
+      if (name || !maySetUpDrive || !current) return name;
+      const registration = driveRegistration.current;
+      if (registration?.userId === user.id) await registration.done;
+      return current ? ensureBookDriveFolder(active) : null;
+    }).then(
       name => { if (current) setBookDrive({ id: active, name }); },
       () => { if (current) setBookDrive({ id: active, name: null }); },
     );
     return () => { current = false; };
-  }, [active, user]);
+  }, [active, user, maySetUpDrive]);
   const total = entryFiles.length + picked.length;
   const failed = entryFiles.filter((row) => row.status === "failed").length;
   const uploaded = entryFiles.filter((row) => row.status === "uploaded").length;
@@ -224,10 +231,21 @@ export function Journal() {
     }
     const { data } = cloud.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
+      const token = session?.provider_refresh_token;
+      if (session && token && driveRegistration.current?.token !== token) {
+        // Use the supplied session directly. Calling getSession inside this callback can block.
+        const done = registerGoogleDrive(session).catch(() => {
+          if (driveRegistration.current?.token === token) {
+            setNotice({ text: "Bạn đã đăng nhập. Có thể cấp lại quyền Drive trong Tài khoản nếu cần lưu ảnh.", tone: "info" });
+          }
+        });
+        driveRegistration.current = { userId: session.user.id, token, done };
+      }
       if (event === "SIGNED_IN" && session) setPanel((current) => current === "account" ? null : current);
       setReady(true);
       if (!session) setBooksLoading(false);
       if (event === "SIGNED_OUT") {
+        driveRegistration.current = null;
         disconnect();
         setPanel(null);
         setRemoteBooks([]);
@@ -442,9 +460,13 @@ export function Journal() {
         }
         notify("Đã lưu thông tin sổ.");
       } else if (cloud && user) {
-        await createCloudBook(title, description);
+        const bookId = await createCloudBook(title, description);
+        const registration = driveRegistration.current;
+        if (registration?.userId === user.id) await registration.done;
+        const readyFolder = await ensureBookDriveFolder(bookId).catch(() => null);
         await refresh(user);
-        notify("Đã đặt sổ mới lên kệ.");
+        if (readyFolder) notify("Đã tạo sổ và thư mục Google Drive.");
+        else notify("Đã tạo sổ. Mở Tài khoản để cấp quyền Drive nếu thư mục chưa được tạo.", "info");
       } else {
         const item: Book = { id: crypto.randomUUID(), title, description, owner: "Bạn", role: "owner", entries: [] };
         setDemo(await changeDemo((state) => ({ ...state, books: [...state.books, item] })));
@@ -793,11 +815,11 @@ export function Journal() {
     });
   }
 
-  async function googleLogin() {
+  async function googleLogin(withDrive = true) {
     if (signingIn) return;
     setNotice(null);
     setSigningIn(true);
-    try { await signInWithGoogle(); }
+    try { await signInWithGoogle(withDrive, user?.email); }
     catch (error) { notify(errorText(error), "error"); }
     finally { setSigningIn(false); }
   }
@@ -1023,6 +1045,7 @@ export function Journal() {
             <div className="welcome-actions">
               <button className="button primary" disabled={signingIn} onClick={() => void googleLogin()}>{signingIn ? signInLabel : "Đăng nhập với Google"} <ArrowRight size={18} /></button>
               <a className="button outline" href="/?local=1">Xem sổ mẫu <BookOpen size={17} /></a>
+              <button className="button quiet" type="button" disabled={signingIn} onClick={() => void googleLogin(false)}>Chỉ đăng nhập</button>
             </div>
             <a className="welcome-privacy" href="/quyen-rieng-tu">Quyền riêng tư</a>
           </div>
@@ -1058,7 +1081,8 @@ export function Journal() {
         {problem && <div className="form-error" role="alert"><CircleAlert size={18} /><span>{problem}</span></div>}
         {notice && panel !== "entry" && panel !== "edit" && <p className="entry-message" role="status"><Check size={17} />{notice.text}</p>}
         {owned && panel === "bookDrive" && <fieldset className="drive-box" disabled={busy}>
-          <p>{storageFolder ? `Đang lưu ảnh mới vào “${storageFolder}”.` : "Chọn hoặc tạo một thư mục trong Google Drive của bạn để thành viên có quyền sửa góp ảnh."}</p>
+          <p>{storageFolder ? `Đang lưu ảnh mới vào “${storageFolder}”.` : "Cấp quyền Google Drive để tự tạo thư mục cho cuốn sổ này."}</p>
+          {!storageFolder && <button className="button primary" type="button" disabled={signingIn} onClick={() => void googleLogin()}>Cấp quyền Google Drive</button>}
           {driveFolderFields()}
         </fieldset>}
         {owned && panel === "members" && <div className="member-panel">
@@ -1190,7 +1214,7 @@ export function Journal() {
                 {cloud ? <p className="form-hint">{storageFolder
                   ? `Ảnh mới sẽ lưu vào Drive của chủ sổ · ${storageFolder}`
                   : storageFolder === undefined ? "Đang kiểm tra thư mục Drive…" : owned
-                    ? "Mở Tùy chọn sổ → Thư mục lưu ảnh để thiết lập Drive."
+                    ? "Mở Tài khoản → Cấp quyền Google Drive để tự thiết lập thư mục."
                     : "Chủ sổ chưa thiết lập thư mục Drive."}</p> : driveFolderFields(total > 0)}
                 {(cloud ? storageFolder : linked) && folderDraft === null && <>
                   <div className="drive-sources">
@@ -1325,6 +1349,7 @@ export function Journal() {
         </form>)}
         {panel === "account" && user && <div className="invite-result">
           <div className="account-card"><UserRound size={22} aria-hidden="true" /><div><small>Email</small><p>{user.email}</p></div></div>
+          <button className="button outline" type="button" disabled={signingIn} onClick={() => void googleLogin()}>Cấp quyền Google Drive</button>
           <button className="button outline" disabled={busy} onClick={() => void act(async () => {
             const { error } = await cloud!.auth.signOut();
             if (error) throw error;

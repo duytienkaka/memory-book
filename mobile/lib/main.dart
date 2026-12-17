@@ -23,6 +23,7 @@ const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 const callbackUrl = 'sokyniem://auth/callback';
 const queueStorageKey = 'sokyniem.photo-queue.v1';
+const googleDriveScope = 'https://www.googleapis.com/auth/drive.file';
 
 String _uploadId() {
   final random = Random.secure();
@@ -169,6 +170,9 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   CameraController? _camera;
   int _cameraEpoch = 0;
   StreamSubscription<AuthState>? _authSubscription;
+  String? _driveRegistrationToken;
+  String? _driveRegistrationUser;
+  Future<void>? _driveRegistration;
   List<MemoryBook> _books = const [];
   List<QueuedPhoto> _queue = const [];
   SharedPreferences? _preferences;
@@ -212,7 +216,15 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     unawaited(_restoreQueue());
     unawaited(_checkForRelease());
     if (_client != null) {
-      _authSubscription = _client!.auth.onAuthStateChange.listen((_) {
+      _authSubscription = _client!.auth.onAuthStateChange.listen((auth) {
+        final session = auth.session;
+        if (session == null) {
+          _driveRegistrationToken = null;
+          _driveRegistrationUser = null;
+          _driveRegistration = null;
+        } else {
+          _registerLoginDrive(session);
+        }
         if (mounted) setState(() {});
         unawaited(_loadBooks());
       });
@@ -434,7 +446,54 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _signIn() async {
+  void _registerLoginDrive(Session session) {
+    final token = session.providerRefreshToken;
+    if (token == null || token.isEmpty || token == _driveRegistrationToken) {
+      return;
+    }
+    _driveRegistrationToken = token;
+    _driveRegistrationUser = session.user.id;
+    _driveRegistration =
+        _driveAction('login-drive', {
+          'refreshToken': token,
+        }, session: session).then<void>(
+          (_) {},
+          onError: (Object _, StackTrace _) {
+            if (mounted && _driveRegistrationToken == token) {
+              _toast(
+                'Bạn đã đăng nhập. Có thể cấp lại quyền Drive trong Cài đặt.',
+              );
+            }
+          },
+        );
+  }
+
+  Future<void> _driveAction(
+    String action,
+    Map<String, String> body, {
+    Session? session,
+  }) async {
+    final auth = session ?? _client?.auth.currentSession;
+    if (auth == null) throw StateError('Hãy đăng nhập lại.');
+    final url = Uri.parse('$supabaseUrl/functions/v1/drive')
+        .replace(queryParameters: {'action': action});
+    final response = await http
+        .post(
+          url,
+          headers: {
+            'Authorization': 'Bearer ${auth.accessToken}',
+            'apikey': supabaseKey,
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 45));
+    if (response.statusCode != 200) {
+      throw StateError('Chưa thiết lập được Drive.');
+    }
+  }
+
+  Future<void> _signIn({bool withDrive = true}) async {
     final client = _client;
     if (client == null) return;
     setState(() {
@@ -442,10 +501,19 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
       _error = null;
     });
     try {
+      final email = _user?.email;
       await client.auth.signInWithOAuth(
         OAuthProvider.google,
         redirectTo: callbackUrl,
         authScreenLaunchMode: LaunchMode.externalApplication,
+        scopes: withDrive ? googleDriveScope : null,
+        queryParams: withDrive
+            ? {
+                'access_type': 'offline',
+                'prompt': 'consent select_account',
+                'login_hint': ?email,
+              }
+            : {'prompt': 'select_account'},
       );
     } catch (error) {
       if (mounted) {
@@ -629,7 +697,13 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
           _books = [..._books, book];
         });
       }
-      _toast('Đã tạo sổ. Thiết lập thư mục Drive trong Tùy chọn sổ trên web.');
+      try {
+        if (_driveRegistrationUser == _user?.id) await _driveRegistration;
+        await _driveAction('book-folder', {'bookId': book.id});
+        _toast('Đã tạo sổ và thư mục Google Drive.');
+      } catch (_) {
+        _toast('Đã tạo sổ. Bạn có thể cấp quyền Google Drive trong Cài đặt.');
+      }
     } catch (error) {
       if (mounted) setState(() => _error = 'Chưa tạo được sổ. Hãy thử lại.');
     } finally {
@@ -680,6 +754,16 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                ),
+              if (_user != null)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.cloud_outlined, color: green),
+                  title: const Text('Cấp quyền Google Drive'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    unawaited(_signIn());
+                  },
                 ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -1884,28 +1968,46 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                 bottom: 14,
                 child: Align(
                   alignment: Alignment.bottomCenter,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: cameraGold,
-                      foregroundColor: cameraCanvas,
-                      minimumSize: const Size(0, 46),
-                    ),
-                    onPressed: signedIn
-                        ? (_creatingBook || _booksBusy
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: cameraGold,
+                          foregroundColor: cameraCanvas,
+                          minimumSize: const Size(0, 46),
+                        ),
+                        onPressed: signedIn
+                            ? (_creatingBook || _booksBusy
+                                  ? null
+                                  : _createBookSheet)
+                            : (_authBusy ? null : _signIn),
+                        icon: Icon(
+                          signedIn ? Icons.add_rounded : Icons.login_rounded,
+                          size: 19,
+                        ),
+                        label: Text(
+                          signedIn
+                              ? (_booksBusy
+                                    ? 'Đang tải sổ…'
+                                    : 'Tạo sổ để lưu ảnh')
+                              : (_authBusy
+                                    ? 'Đang mở Google…'
+                                    : 'Đăng nhập với Google'),
+                        ),
+                      ),
+                      if (!signedIn)
+                        TextButton(
+                          onPressed: _authBusy
                               ? null
-                              : _createBookSheet)
-                        : (_authBusy ? null : _signIn),
-                    icon: Icon(
-                      signedIn ? Icons.add_rounded : Icons.login_rounded,
-                      size: 19,
-                    ),
-                    label: Text(
-                      signedIn
-                          ? (_booksBusy ? 'Đang tải sổ…' : 'Tạo sổ để lưu ảnh')
-                          : (_authBusy
-                                ? 'Đang mở Google…'
-                                : 'Đăng nhập với Google'),
-                    ),
+                              : () => unawaited(_signIn(withDrive: false)),
+                          style: TextButton.styleFrom(
+                            foregroundColor: paper,
+                            backgroundColor: cameraCanvas,
+                          ),
+                          child: const Text('Chỉ đăng nhập'),
+                        ),
+                    ],
                   ),
                 ),
               ),

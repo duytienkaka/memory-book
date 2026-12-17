@@ -1,4 +1,5 @@
 import { cloud } from "./cloud";
+import type { Session as AuthSession } from "@supabase/supabase-js";
 
 const client = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 const key = process.env.NEXT_PUBLIC_GOOGLE_PICKER_KEY;
@@ -174,8 +175,8 @@ export async function downloadDriveImage(id: string, account: string) {
   return (await request(api + "files/" + encodeURIComponent(id) + "?alt=media&supportsAllDrives=true", account)).blob();
 }
 
-async function bookDriveRequest(body: BodyInit, type: string, query = "") {
-  const session = (await cloud?.auth.getSession())?.data.session;
+async function bookDriveRequest(body: BodyInit, type: string, query = "", activeSession?: AuthSession) {
+  const session = activeSession ?? (await cloud?.auth.getSession())?.data.session;
   if (!session) throw new Error("Hãy đăng nhập lại.");
   const response = await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL + "/functions/v1/drive" + query, {
     method: "POST",
@@ -185,10 +186,21 @@ async function bookDriveRequest(body: BodyInit, type: string, query = "") {
       "Content-Type": type,
     },
     body,
+    signal: type === "application/json" ? AbortSignal.timeout(45_000) : undefined,
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new Error(result?.error ?? "Chưa gửi được ảnh. Hãy thử lại.");
   return result;
+}
+
+export async function registerGoogleDrive(session: AuthSession) {
+  if (!session.provider_refresh_token) return;
+  await bookDriveRequest(JSON.stringify({ refreshToken: session.provider_refresh_token }), "application/json", "?action=login-drive", session);
+}
+
+export async function ensureBookDriveFolder(bookId: string): Promise<string> {
+  const result = await bookDriveRequest(JSON.stringify({ bookId }), "application/json", "?action=book-folder");
+  return result.name;
 }
 
 export async function bookDriveFolder(bookId: string) {

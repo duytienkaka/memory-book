@@ -1,4 +1,4 @@
-import { createClient } from "npm:@supabase/supabase-js@2.120.0";
+import { createClient, type User } from "npm:@supabase/supabase-js@2.120.0";
 
 function env(name: string) {
   const value = Deno.env.get(name);
@@ -21,6 +21,11 @@ const publicClient = publicOrigin ? {
 } : undefined;
 const clients = publicClient ? [localClient, publicClient] : [localClient];
 type GoogleClient = typeof localClient;
+const authClientId = Deno.env.get("GOOGLE_AUTH_CLIENT_ID");
+const authClientSecret = Deno.env.get("GOOGLE_AUTH_CLIENT_SECRET");
+const authGoogleClient = authClientId && authClientSecret
+  ? { ...localClient, id: authClientId, secret: authClientSecret }
+  : publicClient ?? localClient;
 const corsHeaders = {
   "Vary": "Origin",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -34,6 +39,8 @@ const binary = (text: string) => Uint8Array.from(atob(text), c => c.charCodeAt(0
 const secret = await crypto.subtle.importKey("raw", binary(env("DRIVE_KEY")), "AES-GCM", false, ["encrypt","decrypt"]);
 const encoder = new TextEncoder();
 const driveApi = "https://www.googleapis.com/drive/v3/";
+const driveFileScope = "https://www.googleapis.com/auth/drive.file";
+const folderMime = "application/vnd.google-apps.folder";
 const driveId = /^[\w-]{1,255}$/;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const extensions: Record<string, string> = {
@@ -54,7 +61,8 @@ async function driveHeaders(owner: string, account: string) {
   const plaintext = await crypto.subtle.decrypt({
     name: "AES-GCM", iv: bytes.slice(0, 12), additionalData: encoder.encode(owner + ":" + account),
   }, secret, bytes.slice(12));
-  const oauth = account.startsWith("public_") ? publicClient : localClient;
+  const oauth = account.startsWith("auth_") ? authGoogleClient
+    : account.startsWith("public_") ? publicClient : localClient;
   if (!oauth) throw new Error("Missing OAuth client");
   try {
     const tokens = await googleToken(oauth, { grant_type: "refresh_token", refresh_token: new TextDecoder().decode(plaintext) });
@@ -62,6 +70,143 @@ async function driveHeaders(owner: string, account: string) {
   } catch {
     throw new DriveProblem("Không kết nối được Drive của chủ sổ. Hãy thử lại hoặc nhờ chủ sổ kết nối lại.", 409);
   }
+}
+
+async function storeDriveGrant(owner: string, account: string, refreshToken: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const bytes = await crypto.subtle.encrypt({
+    name: "AES-GCM", iv, additionalData: encoder.encode(owner + ":" + account),
+  }, secret, encoder.encode(refreshToken));
+  const credential = btoa(String.fromCharCode(...iv, ...new Uint8Array(bytes)));
+  const { error } = await db.from("drive_connections").upsert({ user_id: owner, account, credential });
+  if (error) throw error;
+}
+
+async function reserveDriveId(headers: Record<string, string>) {
+  const response = await fetch(driveApi + "files/generateIds?count=1&space=drive", { headers });
+  const id = response.ok ? (await response.json()).ids?.[0] : null;
+  if (typeof id !== "string" || !driveId.test(id)) throw new DriveProblem("Drive chưa sẵn sàng tạo thư mục.", 502);
+  return id;
+}
+
+async function createReservedFolder(id: string, name: string, headers: Record<string, string>, parent?: string) {
+  const fileUrl = driveApi + "files/" + id + "?fields=id,name,mimeType,trashed,parents";
+  async function existing() {
+    const found = await fetch(fileUrl, { headers });
+    if (found.status === 404) return null;
+    if (!found.ok) throw new DriveProblem("Không mở được thư mục trên Drive.", 502);
+    const folder = await found.json();
+    if (folder.trashed || folder.mimeType !== folderMime || (parent && !folder.parents?.includes(parent))) {
+      throw new DriveProblem("Thư mục đã bị di chuyển hoặc đưa vào thùng rác. Hãy kiểm tra Google Drive.", 409);
+    }
+    return { id, name: folder.name as string };
+  }
+  const already = await existing();
+  if (already) return already;
+  const created = await fetch(driveApi + "files?fields=id,name", {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ id, name, mimeType: folderMime, ...(parent ? { parents: [parent] } : {}) }),
+  });
+  if (created.ok) return { id, name };
+  if (created.status === 409) {
+    const winner = await existing();
+    if (winner) return winner;
+  }
+  throw new DriveProblem("Chưa tạo được thư mục. Hãy kiểm tra kết nối và dung lượng Google Drive.", 502);
+}
+
+async function ensureHome(owner: string, account?: string, authorized?: Record<string, string>) {
+  const lookup = () => db.from("drive_home_folders").select("account,folder_id").eq("owner_id", owner).maybeSingle();
+  let { data: home, error } = await lookup();
+  if (error) throw error;
+  if (home && account && home.account !== account) {
+    throw new DriveProblem("Hãy cấp quyền bằng đúng tài khoản Google đã liên kết với Sổ Kỷ Niệm.", 409);
+  }
+  let selectedAccount = home?.account ?? account;
+  if (!selectedAccount) {
+    const grants = await db.from("drive_connections").select("account")
+      .eq("user_id", owner).like("account", "auth\\_%").limit(2);
+    if (grants.error) throw grants.error;
+    if (grants.data.length === 1) selectedAccount = grants.data[0].account;
+  }
+  if (!selectedAccount) throw new DriveProblem("Chủ sổ cần cấp quyền Google Drive trong Cài đặt.", 409);
+  const headers = authorized ?? await driveHeaders(owner, selectedAccount);
+  if (!home) {
+    const id = await reserveDriveId(headers);
+    const reserved = await db.from("drive_home_folders").upsert({
+      owner_id: owner, account: selectedAccount, folder_id: id,
+    }, { onConflict: "owner_id", ignoreDuplicates: true });
+    if (reserved.error) throw reserved.error;
+    ({ data: home, error } = await lookup());
+    if (error) throw error;
+    if (!home || home.account !== selectedAccount) throw new DriveProblem("Tài khoản Drive vừa thay đổi. Hãy thử lại.", 409);
+  }
+  const root = await createReservedFolder(home.folder_id, "Sổ Kỷ Niệm", headers);
+  return { root, account: selectedAccount, headers };
+}
+
+async function registerLoginDrive(user: User, refreshToken: string) {
+  let tokens;
+  try {
+    tokens = await googleToken(authGoogleClient, { grant_type: "refresh_token", refresh_token: refreshToken });
+  } catch {
+    throw new DriveProblem("Chưa nhận được quyền Drive. Hãy mở Cài đặt để cấp lại quyền.", 409);
+  }
+  if (typeof tokens.scope !== "string" || !tokens.scope.split(/\s+/).includes(driveFileScope)) {
+    throw new DriveProblem("Bạn chưa cấp quyền Google Drive.", 409);
+  }
+  const headers = { Authorization: "Bearer " + tokens.access_token };
+  const profile = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers });
+  const subject = profile.ok ? (await profile.json()).sub : null;
+  const matchingIdentity = typeof subject === "string" && user.identities?.some(identity =>
+    identity.provider === "google" &&
+    (identity.identity_data?.sub === subject || identity.identity_data?.provider_id === subject)
+  );
+  if (!matchingIdentity) throw new DriveProblem("Hãy chọn đúng tài khoản Google đang đăng nhập vào Sổ Kỷ Niệm.", 403);
+  const about = await fetch(driveApi + "about?fields=user(permissionId)", { headers });
+  const permissionId = about.ok ? (await about.json()).user?.permissionId : null;
+  if (typeof permissionId !== "string" || !driveId.test(permissionId)) {
+    throw new DriveProblem("Không xác định được Google Drive của tài khoản này.", 409);
+  }
+  const account = "auth_" + permissionId;
+  await storeDriveGrant(user.id, account, refreshToken);
+  const { root } = await ensureHome(user.id, account, headers);
+  return { name: root.name };
+}
+
+const linkedFolder = (bookId: string) => db.from("book_drive_folders")
+  .select("owner_id,account,folder_id,name").eq("book_id", bookId).maybeSingle();
+
+async function ensureBookDrive(bookId: string) {
+  const { data: book, error } = await db.from("books").select("title,owner_id").eq("id", bookId).maybeSingle();
+  if (error) throw error;
+  if (!book) throw new DriveProblem("Không tìm thấy cuốn sổ.", 404);
+  const existing = await linkedFolder(bookId);
+  if (existing.error) throw existing.error;
+  if (existing.data) return existing.data;
+
+  const { root, account, headers } = await ensureHome(book.owner_id);
+  const request = () => db.from("drive_book_folder_requests").select("folder_id,parent_id").eq("book_id", bookId).maybeSingle();
+  let reserved = await request();
+  if (reserved.error) throw reserved.error;
+  if (!reserved.data) {
+    const id = await reserveDriveId(headers);
+    const insert = await db.from("drive_book_folder_requests").upsert({
+      book_id: bookId, parent_id: root.id, folder_id: id,
+    }, { onConflict: "book_id", ignoreDuplicates: true });
+    if (insert.error) throw insert.error;
+    reserved = await request();
+    if (reserved.error) throw reserved.error;
+  }
+  if (!reserved.data || reserved.data.parent_id !== root.id) throw new Error("Unexpected folder reservation");
+  const folder = await createReservedFolder(reserved.data.folder_id, book.title, headers, root.id);
+  const recorded = await db.from("book_drive_folders").upsert({
+    book_id: bookId, owner_id: book.owner_id, account, folder_id: folder.id, name: folder.name,
+  }, { onConflict: "book_id", ignoreDuplicates: true });
+  if (recorded.error) throw recorded.error;
+  const saved = await linkedFolder(bookId);
+  if (saved.error || !saved.data) throw saved.error ?? new Error("Missing book folder");
+  return saved.data;
 }
 
 async function imageBody(request: Request, type: string) {
@@ -138,9 +283,9 @@ async function uploadBookPhoto(request: Request, args: URLSearchParams, actor: s
   const type = request.headers.get("content-type") ?? "";
   const { blob, extension } = await imageBody(request, type);
   if (!job) {
-    const { data: folder, error: folderError } = await db.from("book_drive_folders").select("*").eq("book_id", bookId).maybeSingle();
+    const { data: configured, error: folderError } = await linkedFolder(bookId);
     if (folderError) throw folderError;
-    if (!folder) throw new DriveProblem("Chủ sổ cần thiết lập thư mục Drive trong Tùy chọn sổ trên web.", 409);
+    const folder = configured ?? await ensureBookDrive(bookId);
     const headers = await driveHeaders(folder.owner_id, folder.account);
     const result = await fetch(driveApi + "files/generateIds?count=1&space=drive", { headers });
     if (!result.ok) throw new DriveProblem("Drive chưa sẵn sàng nhận ảnh. Hãy thử lại.", 502);
@@ -197,7 +342,7 @@ async function googleToken(client: GoogleClient, params: Record<string, string>)
 
 async function connect(userId: string, code: string, client: GoogleClient, cors: HeadersInit) {
   const tokens = await googleToken(client, { grant_type: "authorization_code", code, redirect_uri: client.origin });
-  if (tokens.scope !== "https://www.googleapis.com/auth/drive.file") throw new Error("Unexpected scope");
+  if (tokens.scope !== driveFileScope) throw new Error("Unexpected scope");
   const result = await fetch("https://www.googleapis.com/drive/v3/about?fields=user(permissionId)", {
     headers: { Authorization: "Bearer " + tokens.access_token },
   });
@@ -205,13 +350,7 @@ async function connect(userId: string, code: string, client: GoogleClient, cors:
   if (!result.ok || !permissionId || !/^[a-zA-Z0-9_-]+$/.test(permissionId)) throw new Error("Invalid account");
   const account = client.prefix + permissionId;
   if (tokens.refresh_token) {
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const bytes = await crypto.subtle.encrypt({
-      name: "AES-GCM", iv, additionalData: encoder.encode(userId + ":" + account),
-    }, secret, encoder.encode(tokens.refresh_token));
-    const credential = btoa(String.fromCharCode(...iv, ...new Uint8Array(bytes)));
-    const { error } = await db.from("drive_connections").upsert({ user_id: userId, account, credential });
-    if (error) throw error;
+    await storeDriveGrant(userId, account, tokens.refresh_token);
   } else {
     const { error } = await db.from("drive_connections").select("account").eq("user_id", userId).eq("account", account).single();
     if (error) throw error;
@@ -223,9 +362,11 @@ Deno.serve(async request => {
   const args = new URL(request.url).searchParams;
   const upload = args.get("action") === "upload";
   const nativePhoto = args.get("action") === "photo";
+  const authorizeDrive = args.get("action") === "login-drive";
+  const provisionBook = args.get("action") === "book-folder";
   const origin = request.headers.get("origin");
   const client = clients.find(candidate => candidate.origin === origin);
-  if (!client && (origin || (!upload && !nativePhoto))) return new Response(null, { status: 403 });
+  if (!client && (origin || (!upload && !nativePhoto && !authorizeDrive && !provisionBook))) return new Response(null, { status: 403 });
   const cors = client ? { ...corsHeaders, "Access-Control-Allow-Origin": client.origin } : corsHeaders;
   if (request.method === "OPTIONS") return new Response(null, { headers: cors });
   if (request.method !== "POST") return new Response(null, { status: 405, headers: cors });
@@ -236,6 +377,22 @@ Deno.serve(async request => {
     });
     const { data: { user } } = await caller.auth.getUser(authorization.replace(/^Bearer /i, ""));
     if (!user) return new Response(null, { status: 401, headers: cors });
+    if (authorizeDrive) {
+      const { refreshToken } = await request.json();
+      if (typeof refreshToken !== "string" || !refreshToken || refreshToken.length > 4096) {
+        throw new DriveProblem("Google chưa cấp quyền Drive.");
+      }
+      return Response.json(await registerLoginDrive(user, refreshToken), { headers: cors });
+    }
+    if (provisionBook) {
+      const { bookId } = await request.json();
+      if (typeof bookId !== "string" || !uuid.test(bookId)) throw new DriveProblem("Cuốn sổ không hợp lệ.");
+      const { data: role, error } = await caller.rpc("book_role", { target: bookId });
+      if (error) throw error;
+      if (role !== "owner" && role !== "editor") throw new DriveProblem("Bạn không có quyền góp ảnh vào sổ này.", 403);
+      const folder = await ensureBookDrive(bookId);
+      return Response.json({ name: folder.name }, { headers: cors });
+    }
     if (upload) {
       const bookId = args.get("book") ?? "";
       if (!uuid.test(bookId)) throw new DriveProblem("Cuốn sổ không hợp lệ.");

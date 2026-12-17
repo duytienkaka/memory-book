@@ -11,14 +11,20 @@ const database = () => {
   return cloud;
 };
 
-export async function signInWithGoogle() {
+export async function signInWithGoogle(withDrive = true, accountEmail?: string) {
   if (!url || !key) throw new Error("Chưa cấu hình đăng nhập Google.");
   const client = cloud ?? createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
   const { error } = await client.auth.signInWithOAuth({
     provider: "google",
-    options: { redirectTo: location.origin, queryParams: { prompt: "select_account" } },
+    options: {
+      redirectTo: location.origin,
+      scopes: withDrive ? "https://www.googleapis.com/auth/drive.file" : undefined,
+      queryParams: withDrive
+        ? { access_type: "offline", prompt: "consent select_account", ...(accountEmail ? { login_hint: accountEmail } : {}) }
+        : { prompt: "select_account" },
+    },
   });
   if (error) throw error;
 }

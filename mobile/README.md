@@ -17,7 +17,7 @@ Mục **Cài đặt** hiển thị tài khoản, phiên bản ứng dụng, cho 
 
 ## Ảnh và Google Drive
 
-Chủ sổ đặt thư mục trên web tại **Tùy chọn sổ → Thư mục lưu ảnh**. Trên Android, chụp hoặc chọn ảnh từ thư viện rồi chọn sổ. App lưu ảnh vào thư mục Drive của chủ sổ và thêm vào trang của ngày hiện tại theo giờ điện thoại. Thành viên có quyền sửa không cần kết nối Drive riêng. Ảnh gửi lỗi vẫn ở hàng đợi trên thiết bị để thử lại.
+Sau khi đăng nhập Google và cấp quyền Drive, app tự tạo thư mục **Sổ Kỷ Niệm**. Cuốn sổ mới có thư mục con mang tên do chủ sổ đặt. Có thể cấp lại quyền trong **Cài đặt → Cấp quyền Google Drive**. App giữ nguyên thư mục đã liên kết và ảnh cũ. Thành viên có quyền sửa vẫn góp ảnh vào Drive của chủ sổ mà không cần cấp quyền Drive riêng. Ảnh gửi lỗi ở lại hàng đợi trên thiết bị để thử lại.
 
 ## GitHub Release APK
 
