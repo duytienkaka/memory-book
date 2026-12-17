@@ -202,6 +202,70 @@
   background: #fffaec; border-color: #dbc39b;
 }
 .reader-workspace .reading-desk .page-step, .reader-workspace .reading-desk .page-jump { color: var(--archive-ink); border-color: #bebcad; background: #fbf9ef; }
+
+.journal-page-content {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: clamp(12px, 2vw, 27px);
+  align-items: start;
+  margin-top: clamp(10px, 2vw, 25px);
+  min-height: 0;
+}
+.journal-writing-page[data-has-photos="false"] .journal-page-content { grid-template-columns: minmax(0, 1fr); }
+.journal-writing h2 { margin: 0 0 10px; color: var(--archive-ink); font: 650 15px/1.35 var(--sans); }
+.reader-workspace .notebook .paper .journal-writing .journal-note {
+  margin: 0;
+  max-height: clamp(240px, 46svh, 445px);
+  padding: 2px 7px 2px 0;
+  font: 400 clamp(18px, 1.66vw, 25px)/1.65 var(--serif);
+  background: repeating-linear-gradient(transparent 0 calc(1.65em - 1px), #b5b09a48 calc(1.65em - 1px) 1.65em);
+  color: #2f473c;
+  scrollbar-width: thin;
+}
+.journal-photo-margin {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: clamp(8px, 1vw, 16px);
+  padding: 6px 5px 10px;
+}
+.journal-photo-margin .photo-button, .journal-album-photos .photo-button {
+  border: 4px solid #fffdf7;
+  border-bottom-width: 9px;
+  border-radius: 3px;
+  min-height: 0;
+  box-shadow: 1px 3px 6px #372a223c;
+  transform: rotate(var(--print-angle, 0deg));
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+.journal-photo-margin .photo-button { aspect-ratio: 1.29; width: min(100%, 152px); height: auto; }
+.journal-photo-margin .photo-button:nth-child(1) { --print-angle: -5deg; }
+.journal-photo-margin .photo-button:nth-child(2) { --print-angle: 4deg; }
+.journal-photo-margin .photo-button:nth-child(3) { --print-angle: -3deg; }
+.reader-workspace .paper-right .journal-album-photos {
+  margin: 14px 0 8px;
+  padding: 8px;
+  gap: clamp(10px, 1.7vw, 24px);
+}
+.journal-album-photos .photo-button:nth-child(1) { --print-angle: -3deg; }
+.journal-album-photos .photo-button:nth-child(2) { --print-angle: 3deg; }
+.reader-workspace .paper-right .journal-album-photos .photo-button img { object-fit: cover; }
+.journal-photo-margin .photo-button:is(:hover, :focus-visible),
+.journal-album-photos .photo-button:is(:hover, :focus-visible) {
+  z-index: 1;
+  transform: rotate(0) translateY(-2px);
+  box-shadow: 0 6px 14px #372a2242;
+}
+.journal-mobile-note { display: none; }
+@media (min-width: 721px) {
+  .journal-writing-page[data-has-note="false"][data-has-photos="true"] .journal-page-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .journal-writing-page[data-has-note="false"] .journal-photo-margin {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+}
 @media (min-width: 1050px) {
   .reader-workspace .reading-desk .notebook .binding { min-height: min(57svh, 560px); }
 }
@@ -243,12 +307,53 @@
   .reading-room .room-book-row { min-height: 64px; gap: 12px; }
   .workspace.reader-workspace, .workspace.reader-workspace:has(.notebook) { padding-inline: 9px; }
   .reader-workspace .book-meta:not([data-access])::before { display: none; }
-  .reader-workspace .feature-photo { min-height: 112px; }
   .shell .entry-dialog { border-radius: 0; }
+  .reader-workspace .notebook .binding { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .reader-workspace .notebook .spread {
+    position: relative;
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--paper);
+    border-radius: 6px;
+    transform-origin: left center;
+    backface-visibility: hidden;
+  }
+  .reader-workspace .notebook .binding .spread .paper { animation: none; background: none; will-change: auto; z-index: auto; }
+  .reader-workspace .notebook .binding .spread .paper::after { content: none; }
+  .reader-workspace .notebook .forward .outgoing,
+  .reader-workspace .notebook .backward .incoming {
+    z-index: 3;
+    animation: mobile-turn var(--duration) var(--ease) both;
+  }
+  .reader-workspace .notebook .backward .incoming { animation-direction: reverse; }
+  .reader-workspace .notebook .paper-left { flex: 0 0 auto; padding: 10px 12px 4px; }
+  .reader-workspace .notebook .paper-right { padding: 0 12px 12px; position: static; }
+  .reader-workspace .notebook .paper-right :is(.bookmark, .page-label, .journal-album-photos, .lined-page) { display: none; }
+  .journal-page-content { grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
+  .journal-writing-page[data-has-photos="true"] .journal-writing { display: none; }
+  .journal-photo-margin { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 4px 2px 5px; }
+  .journal-photo-margin .photo-button { width: 100%; aspect-ratio: auto; height: clamp(61px, 19vw, 100px); transform: none; border-bottom-width: 5px; }
+  .journal-photo-margin .photo-button:first-child {
+    grid-column: 1 / -1;
+    height: clamp(156px, 27svh, 240px);
+  }
+  .journal-photo-margin .photo-button:nth-child(2):last-child { grid-column: 1 / -1; }
+  .reader-workspace .notebook .paper-right .gallery-button { order: -1; }
+  .journal-mobile-note { display: block; color: var(--archive-ink); border-top: 1px solid #ded9c9; margin-top: 10px; }
+  .journal-mobile-note summary, .journal-mobile-note summary span { display: flex; align-items: center; gap: 7px; }
+  .journal-mobile-note summary { min-height: 44px; list-style: none; justify-content: space-between; cursor: pointer; font: 650 13px/1.4 var(--sans); }
+  .journal-mobile-note summary::-webkit-details-marker { display: none; }
+  .journal-mobile-note[open] summary > svg { transform: rotate(180deg); }
+  .journal-mobile-note p { margin: 0 0 6px; font: 400 17px/1.6 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+}
+@media (max-width: 570px) {
+  .reader-workspace .reading-desk .book-nav { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .workspace .main[data-enter] { animation: none; }
   .reading-room .room-book { transition: none; }
   .reading-room .room-book:hover:not(:disabled) { transform: none; }
   .archive-timeline-dot, .archive-timeline-details { transition: none; }
+  .journal-photo-margin .photo-button, .journal-album-photos .photo-button { transition: none; }
 }

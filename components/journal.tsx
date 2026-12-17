@@ -824,12 +824,18 @@ export function Journal() {
     const style = currentDraft ?? entryDecoration(theme, page.decoration);
     const { background } = style;
     const editing = currentDraft ? { selected: selectedSticker, select: setSelectedSticker, move: moveSticker, drag: stickerDrag, busy } : undefined;
+    const photoCount = page.photos.length;
+    const hasPhotos = photoCount > 0;
+    const hasNote = Boolean(page.note?.trim());
+    const marginCount = Math.min(3, Math.max(1, photoCount - 1));
+    const marginPhotos = page.photos.slice(0, marginCount);
+    const albumPhotos = page.photos.slice(marginCount, marginCount + 2);
     const port = (photo: Photo, i: number) => <button className="photo-button" key={photo.id} onClick={() => showPhoto(i)} aria-label={"Mở ảnh " + (i + 1)}>
       <Picture photo={photo} alt={"Kỷ niệm ngày " + page.day + ", ảnh " + (i + 1)} />
     </button>;
 
     return <div key={page.id + ":" + driveSession} className={outgoing ? "spread outgoing" : "spread incoming"} inert={outgoing} data-background={background}>
-      <article className="paper paper-left" data-background={background}>
+      <article className="paper paper-left journal-writing-page" data-background={background} data-has-photos={hasPhotos} data-has-note={hasNote}>
         <div className="date-line">
           <span className="day-number">{page.day.slice(-2)}</span>
           <div><strong>{shortMonth(page.day)}, {page.day.slice(0, 4)}</strong><span>{dateLabel(page.day, { weekday: "long" })}</span></div>
@@ -840,18 +846,31 @@ export function Journal() {
         </div>
         {theme && <ThemeStamps theme={theme} placement="upper" decoration={style} editing={editing}
           onEdit={editable && allowed && !editingStickers && !outgoing && style.stickers.some(Boolean) ? () => startStickerEdit(page) : undefined} />}
-        <div className="note">{page.note || "Chưa có ghi chú cho ngày này."}</div>
-        <div className="feature-photo">{page.photos[0] ? port(page.photos[0], 0) : <div className="empty-photo"><ImageIcon size={25} /> Chưa có ảnh</div>}</div>
+        <div className="journal-page-content">
+          <section className="journal-writing" aria-label="Ghi chú trong ngày">
+            <h2>Ghi chú</h2>
+            <div className="note journal-note" role="region" aria-label="Nội dung ghi chú" tabIndex={hasNote ? 0 : undefined}>
+              {hasNote ? page.note : "Chưa có ghi chú cho ngày này."}
+            </div>
+          </section>
+          {hasPhotos && <div className="journal-photo-margin" aria-label="Ảnh bên lề">
+            {marginPhotos.map((photo, index) => port(photo, index))}
+          </div>}
+        </div>
       </article>
       <article className="paper paper-right" aria-label="Ảnh của ngày" data-background={background}>
         <span className="bookmark" aria-hidden="true">{String(position + 1).padStart(2, "0")}</span>
         <div className="page-label"><ImageIcon size={16} /> Ảnh trong ngày</div>
-        {page.photos.length > 1 && <div className="strip">
-          {page.photos.slice(1, 3).map((photo, i) => port(photo, i + 1))}
+        {albumPhotos.length > 0 && <div className="strip journal-album-photos">
+          {albumPhotos.map((photo, i) => port(photo, i + marginCount))}
         </div>}
-        {page.photos.length <= 1 && <div className="lined-page"><BookOpen size={32} strokeWidth={1.15} /></div>}
+        {!albumPhotos.length && <div className="lined-page"><BookOpen size={32} strokeWidth={1.15} /></div>}
         {theme && <ThemeStamps theme={theme} placement="lower" decoration={style} editing={editing} />}
-        {page.photos.length > 0 && <button className="gallery-button" onClick={() => showPhoto(0)}><span><ImageIcon size={17} /> Xem tất cả {page.photos.length} ảnh</span><ArrowRight size={17} /></button>}
+        {hasPhotos && <button className="gallery-button" onClick={() => showPhoto(0)}><span><ImageIcon size={17} /> Xem tất cả {photoCount} ảnh</span><ArrowRight size={17} /></button>}
+        {hasPhotos && hasNote && <details className="journal-mobile-note">
+          <summary><span><BookOpen size={16} /> Ghi chú</span><ChevronDown size={16} /></summary>
+          <p>{page.note}</p>
+        </details>}
       </article>
     </div>;
   }
