@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookHeart, BookOpen, CircleAlert, Clock3, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FolderOpen, FolderPlus, Image as ImageIcon, ImagePlus, LibraryBig, LoaderCircle, LockKeyhole, LogOut, MailOpen, NotebookTabs, Pencil, Plus, Trash2, Upload, UserRound, UserRoundPlus, UsersRound, X, RotateCw } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookHeart, BookOpen, CircleAlert, Clock3, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FolderOpen, FolderPlus, Image as ImageIcon, LibraryBig, LoaderCircle, LockKeyhole, LogOut, MailOpen, NotebookTabs, Pencil, Plus, Trash2, Upload, UserRound, UserRoundPlus, UsersRound, X, RotateCw } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { answerCloudInvite, cloud, hasCloud, cloudBookMembers, cloudBooks, cloudEntries, createCloudBook, deleteCloudBook, deleteCloudEntry, leaveCloudBook, makeCloudInvite, manageCloudBookMember, peekCloudInvite, saveCloudBookDriveEntry, saveCloudEntry, saveCloudStickers, signInWithGoogle, signedPhoto, updateCloudBook, updateCloudBookCover } from "../lib/cloud";
-import { bindBookDriveFolder, bookDriveFolder, chooseFolder, chooseImages, connect, connected, createFolder, disconnect, downloadDriveImage, driveConfigured, driveImage, ensureBookDriveFolder, imageTypes, prepareGoogle, registerGoogleDrive, upload, uploadBookPhoto, type Folder } from "../lib/drive";
+import { bindBookDriveFolder, bookDriveFolder, chooseFolder, connect, connected, createFolder, disconnect, driveConfigured, driveImage, ensureBookDriveFolder, imageTypes, prepareGoogle, registerGoogleDrive, uploadBookPhoto, type Folder } from "../lib/drive";
 import { changeDemo, readDemo } from "../lib/local";
 import { bookCoverColors, dateLabel, demoInvitation, entryDecoration, initialDemo, isBookCoverColor, isEntryTheme, joinDemo, localDay, stickerNames, stickerTransform, type Book, type BookCoverColor, type BookMember, type Entry, type EntryDecoration as Decoration, type Invitation, type Photo, type StickerCorner } from "../lib/model";
 import { Sticker, ThemeStamps } from "./theme-stamps";
@@ -97,7 +97,7 @@ export function Journal() {
   const [bookDrive, setBookDrive] = useState<{ id: string; name: string | null }>();
   const [coverMode, setCoverMode] = useState<"color" | "image">("color");
   const [coverColor, setCoverColor] = useState<BookCoverColor>("fern");
-  const [coverImage, setCoverImage] = useState<{ thumbnail: string; name: string; file?: File }>();
+  const [coverImage, setCoverImage] = useState<{ thumbnail: string; name: string }>();
   const [members, setMembers] = useState<BookMember[] | null>(null);
   const [removingMember, setRemovingMember] = useState<BookMember>();
   const [code, setCode] = useState("");
@@ -151,7 +151,6 @@ export function Journal() {
   }, [entry?.id]);
   const editingStickers = Boolean(entry && stickerDraft?.pageId === entry.id);
   const folderKey = "drive-folder:" + (user?.id ?? "local") + ":" + active;
-  const linked = connected() && folder;
   const storageFolder = bookDrive?.id === active ? bookDrive?.name : undefined;
   const maySetUpDrive = book?.role === "owner" || book?.role === "editor";
   useEffect(() => {
@@ -474,10 +473,6 @@ export function Journal() {
     if (!book || !owned || busy || (coverMode === "image" && !coverImage && !book.coverPath)) return;
     await act(async () => {
       const useImage = coverMode === "image";
-      if (useImage && coverImage?.file) {
-        if (!linked) throw new Error("Hãy kết nối lại Drive để tải ảnh bìa.");
-        await upload(coverImage.file, linked);
-      }
       if (cloud) {
         const updated = await updateCloudBookCover(book, coverColor, useImage, coverImage?.thumbnail);
         setRemoteBooks((current) => current.map((item) => item.id === book.id ? { ...item, ...updated } : item));
@@ -1138,7 +1133,7 @@ export function Journal() {
             <div className="cover-controls">
               <div className="cover-modes" aria-label="Kiểu bìa">
                 <button className="button outline" type="button" aria-pressed={coverMode === "color"} disabled={busy}
-                  onClick={() => { setCoverMode("color"); setFolderDraft(null); setProblem(""); }}>Màu bìa</button>
+                  onClick={() => { setCoverMode("color"); setProblem(""); }}>Màu bìa</button>
                 <button className="button outline" type="button" aria-pressed={coverMode === "image"} disabled={busy}
                   onClick={() => { setCoverMode("image"); setProblem(""); }}>Ảnh bìa</button>
               </div>
@@ -1151,30 +1146,20 @@ export function Journal() {
                   </button>)}
                 </div>
                 <p className="form-hint">{bookCoverColors[coverColor]}</p>
-              </> : <p className="form-hint">{coverImage?.name ?? (book.coverPath ? "Ảnh bìa hiện tại" : "Chọn ảnh từ thư mục Drive của sổ.")}</p>}
+              </> : (coverImage || book.coverPath) && <p className="form-hint">{coverImage?.name ?? "Ảnh bìa hiện tại"}</p>}
             </div>
           </div>
-          {coverMode === "image" && <fieldset className="drive-box cover-drive" disabled={busy}>
-            <legend>Ảnh bìa từ Google Drive</legend>
-            {driveFolderFields()}
-            {linked && folderDraft === null && <div className="drive-sources">
-              <button className="button outline" type="button" onClick={() => void act(async () => {
-                const [photo] = await chooseImages(dialog.current!, linked, false);
-                if (photo) setCoverImage({ name: photo.name, thumbnail: await coverThumbnail(await downloadDriveImage(photo.id, linked.account)) });
-              })}><ImagePlus size={17} /> Chọn ảnh trên Drive</button>
-              {linked.writable && <label className="file-label"><Upload size={17} /> Tải ảnh từ thiết bị
-                <input type="file" name="cover-file" accept={imageTypes} onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (file) void act(async () => setCoverImage({ name: file.name, file, thumbnail: await coverThumbnail(file) }));
-                }} />
-              </label>}
-            </div>}
-            <small>Ảnh gốc ở Drive. Người có quyền mở sổ sẽ thấy ảnh bìa.</small>
-          </fieldset>}
+          {coverMode === "image" && <label className="file-label cover-file">
+            <Upload size={17} aria-hidden="true" /> Tải ảnh từ thiết bị
+            <input type="file" name="cover-file" accept={imageTypes} disabled={busy} onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void act(async () => setCoverImage({ name: file.name, thumbnail: await coverThumbnail(file) }));
+            }} />
+          </label>}
           <div className="dialog-actions">
             <button className="button outline" type="button" disabled={busy} onClick={close}>Hủy</button>
-            <button className="button primary" disabled={busy || folderDraft !== null || (coverMode === "image" && !coverImage && !book.coverPath)}>
+            <button className="button primary" disabled={busy || (coverMode === "image" && !coverImage && !book.coverPath)}>
               {busy ? "Đang xử lý…" : "Lưu bìa"}
             </button>
           </div>
