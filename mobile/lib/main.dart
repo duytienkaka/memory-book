@@ -219,11 +219,12 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
 
   Future<void> _initializeCamera({CameraLensDirection? direction}) async {
     final epoch = ++_cameraEpoch;
-    if (mounted)
+    if (mounted) {
       setState(() {
         _cameraLoading = true;
         _error = null;
       });
+    }
     CameraController? pending;
     try {
       final previous = _camera;
