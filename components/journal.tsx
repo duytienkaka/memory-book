@@ -128,6 +128,7 @@ export function Journal() {
   const notify = (text: string, tone: Notice["tone"] = "success") => setNotice({ text, tone });
   const dialog = useRef<HTMLDialogElement>(null);
   const attachments = useRef<HTMLElement>(null);
+  const timeline = useRef<HTMLOListElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const mainContent = useRef<HTMLElement>(null);
   const [showBookInfo, setShowBookInfo] = useState(false);
@@ -139,6 +140,16 @@ export function Journal() {
   const entries = cloud ? remoteEntries?.bookId === active ? remoteEntries.entries : [] : book?.entries ?? [];
   const index = Math.min(pageIndex, Math.max(0, entries.length - 1));
   const entry = entries[index];
+  useEffect(() => {
+    const list = timeline.current;
+    const current = list?.querySelector('[aria-current="date"]');
+    if (!list || !current) return;
+    const visible = list.getBoundingClientRect();
+    const target = current.getBoundingClientRect();
+    const left = target.left < visible.left ? target.left - visible.left : Math.max(0, target.right - visible.right);
+    const top = target.top < visible.top ? target.top - visible.top : Math.max(0, target.bottom - visible.bottom);
+    if (left || top) list.scrollBy({ left, top, behavior: "instant" });
+  }, [entry?.id]);
   const editingStickers = Boolean(entry && stickerDraft?.pageId === entry.id);
   const folderKey = "drive-folder:" + (user?.id ?? "local") + ":" + active;
   const linked = connected() && folder;
@@ -937,15 +948,28 @@ export function Journal() {
             <div className="archive-reader">
             <nav className="archive-dates" aria-label="Các ngày trong sổ">
               <h2>Dòng thời gian</h2>
-              <ol>
-                {entries.map((item, dayIndex) => <li key={item.id}>
-                  <button type="button" aria-current={dayIndex === index ? "date" : undefined}
-                    disabled={editingStickers || dayIndex === index} onClick={() => flip(dayIndex - index)}>
-                    {item.photos[0] ? <Picture photo={item.photos[0]} alt="" /> : <span className="archive-date-icon"><BookOpen size={17} /></span>}
-                    <span><strong>{dateLabel(item.day, { day: "numeric", month: "short" })}</strong>
-                      <small>{item.photos.length ? `${item.photos.length} ảnh` : "Ghi chú"}</small></span>
-                  </button>
-                </li>)}
+              <ol ref={timeline}>
+                {entries.map((item, dayIndex) => {
+                  const current = dayIndex === index;
+                  const fullDate = dateLabel(item.day, { day: "numeric", month: "short", year: "numeric" });
+                  const summary = item.photos.length
+                    ? `${item.photos.length} ảnh${item.note?.trim() ? " · Có ghi chú" : ""}`
+                    : "Ghi chú";
+                  return <li key={item.id}>
+                    <button type="button" aria-current={current ? "date" : undefined}
+                      aria-label={`${fullDate} · ${summary}`}
+                      disabled={editingStickers} onClick={() => { if (!current) flip(dayIndex - index); }}>
+                      <span className="archive-timeline-dot" aria-hidden="true" />
+                      <span className="archive-timeline-label" aria-hidden="true">
+                        <strong>{dateLabel(item.day, { day: "numeric", month: "short" })}</strong>
+                        <span className="archive-timeline-details">
+                          <strong>{fullDate}</strong>
+                          <small>{summary}</small>
+                        </span>
+                      </span>
+                    </button>
+                  </li>;
+                })}
               </ol>
             </nav>
             <section className={"notebook" + (entries.some((page) => isEntryTheme(page.theme)) ? " has-themed-pages" : "") +
