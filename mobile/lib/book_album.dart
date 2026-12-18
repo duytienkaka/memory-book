@@ -381,68 +381,84 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
     ),
     SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: 18),
-      sliver: SliverGrid.builder(
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 230,
-          mainAxisExtent: 158,
-          crossAxisSpacing: 11,
-          mainAxisSpacing: 11,
-        ),
-        itemCount: books.length,
-        itemBuilder: (context, index) {
-          final book = books[index];
-          return Material(
-            color: paper,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: const BorderSide(color: journalLine),
+      sliver: books.length == 1
+          ? SliverToBoxAdapter(child: _bookCard(books.single, wide: true))
+          : SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 230,
+                mainAxisExtent: 158,
+                crossAxisSpacing: 11,
+                mainAxisSpacing: 11,
+              ),
+              itemCount: books.length,
+              itemBuilder: (context, index) => _bookCard(books[index]),
             ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => _openBook(book),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
+    ),
+  ];
+
+  Widget _bookCard(AlbumBook book, {bool wide = false}) {
+    final cover = JournalBookCover(color: book.color, width: 50, height: 60);
+    final label = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          book.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: ink,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            height: 1.2,
+          ),
+        ),
+        if (book.role != 'Sổ của tôi')
+          Text(
+            book.role.replaceFirst('Được mời · ', ''),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: muted, fontSize: 11),
+          ),
+      ],
+    );
+    return Material(
+      color: paper,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: journalLine),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _openBook(book),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: wide
+              ? Row(
+                  children: [
+                    cover,
+                    const SizedBox(width: 14),
+                    Expanded(child: label),
+                    const Icon(Icons.chevron_right_rounded, color: green),
+                  ],
+                )
+              : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: JournalBookCover(
-                          color: book.color,
-                          width: 50,
-                          height: 60,
-                        ),
+                        child: cover,
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      book.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: ink,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        height: 1.2,
-                      ),
-                    ),
-                    if (book.role != 'Sổ của tôi')
-                      Text(
-                        book.role.replaceFirst('Được mời · ', ''),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: muted, fontSize: 11),
-                      ),
+                    label,
                   ],
                 ),
-              ),
-            ),
-          );
-        },
+        ),
       ),
-    ),
-  ];
+    );
+  }
 
   @override
   void dispose() {

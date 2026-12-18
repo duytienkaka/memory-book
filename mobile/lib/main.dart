@@ -1478,10 +1478,13 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                     const SizedBox(height: 12),
                     if (pending.isEmpty)
                       const Flexible(
-                        child: JournalEmpty(
-                          icon: Icons.cloud_done_outlined,
-                          title: 'Hàng đợi trống',
-                          detail: 'Ảnh đang gửi sẽ xuất hiện ở đây.',
+                        child: SizedBox(
+                          height: 146,
+                          child: JournalEmpty(
+                            icon: Icons.cloud_done_outlined,
+                            title: 'Hàng đợi trống',
+                            detail: 'Ảnh đang gửi sẽ xuất hiện ở đây.',
+                          ),
                         ),
                       )
                     else
