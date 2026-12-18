@@ -18,6 +18,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'book_album.dart';
+import 'journal_style.dart';
 
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -36,15 +37,6 @@ String _uploadId() {
   return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
       '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }
-
-const paper = Color(0xFFFBF8EF);
-const cameraCanvas = Color(0xFF142620);
-const cameraTile = Color(0xFF263B31);
-const cameraGold = Color(0xFFEFC880);
-const ink = Color(0xFF294C40);
-const green = Color(0xFF315B4B);
-const clay = Color(0xFFB87555);
-const muted = Color(0xFF86796A);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -67,17 +59,7 @@ class MemoryBookApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Sổ Kỷ Niệm',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      useMaterial3: true,
-      scaffoldBackgroundColor: paper,
-      colorScheme: ColorScheme.fromSeed(seedColor: green, surface: paper),
-      fontFamily: 'Georgia',
-      snackBarTheme: SnackBarThemeData(
-        backgroundColor: ink,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      ),
-    ),
+    theme: journalTheme(),
     home: const CapturePage(),
   );
 }
@@ -99,19 +81,12 @@ class MemoryBook {
     Map<String, dynamic> row, {
     required String owner,
   }) {
-    const colors = <String, Color>{
-      'fern': Color(0xFF537968),
-      'peach': Color(0xFFBD817D),
-      'lake': Color(0xFF63859A),
-      'lilac': Color(0xFF987FA1),
-      'ochre': Color(0xFFC69551),
-      'cocoa': Color(0xFF806257),
-    };
     return MemoryBook(
       id: row['id'] as String,
       title: row['title'] as String? ?? 'Sổ kỷ niệm',
       owner: owner,
-      color: colors[row['cover_color']] ?? colors['fern']!,
+      color:
+          journalCoverColors[row['cover_color']] ?? journalCoverColors['fern']!,
     );
   }
 }
@@ -468,7 +443,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
         );
   }
 
-  Future<void> _driveAction(
+  Future<Map<String, dynamic>> _driveAction(
     String action,
     Map<String, String> body, {
     Session? session,
@@ -491,6 +466,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     if (response.statusCode != 200) {
       throw StateError('Chưa thiết lập được Drive.');
     }
+    return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
   Future<void> _signIn({bool withDrive = true}) async {
@@ -532,118 +508,100 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     final formKey = GlobalKey<FormState>();
     final titleController = TextEditingController();
     final descriptionController = TextEditingController();
-    const covers = <String, Color>{
-      'fern': Color(0xFF537968),
-      'peach': Color(0xFFBD817D),
-      'lake': Color(0xFF63859A),
-      'ochre': Color(0xFFC69551),
-      'cocoa': Color(0xFF806257),
+    const colorLabels = {
+      'fern': 'Xanh lá',
+      'peach': 'Hồng đất',
+      'lake': 'Xanh hồ',
+      'lilac': 'Tím hoa cà',
+      'ochre': 'Vàng đất',
+      'cocoa': 'Nâu cacao',
     };
     var selectedCover = 'fern';
+    Future<dynamic>? closing;
     final draft = await showModalBottomSheet<BookDraft>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: paper,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-      ),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            22,
-            16,
-            22,
-            MediaQuery.viewInsetsOf(context).bottom + 26,
-          ),
-          child: Form(
-            key: formKey,
+      builder: (sheetContext) {
+        closing = ModalRoute.of(sheetContext)?.completed;
+        return StatefulBuilder(
+          builder: (context, setSheetState) => SafeArea(
+            top: false,
             child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Center(child: _sheetHandle),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Tạo cuốn sổ mới',
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
+              padding: EdgeInsets.fromLTRB(
+                20,
+                0,
+                20,
+                MediaQuery.viewInsetsOf(context).bottom + 22,
+              ),
+              child: Form(
+                key: formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    JournalHeading(
+                      'Tạo sổ',
+                      trailing: JournalBookCover(
+                        color: journalCoverColors[selectedCover]!,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  TextFormField(
-                    controller: titleController,
-                    autofocus: true,
-                    maxLength: 80,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: _inputDecoration(
-                      'Tên cuốn sổ',
-                      Icons.menu_book_rounded,
+                    const SizedBox(height: 18),
+                    TextFormField(
+                      controller: titleController,
+                      maxLength: 80,
+                      textInputAction: TextInputAction.next,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(labelText: 'Tên sổ'),
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                          ? 'Nhập tên sổ.'
+                          : null,
                     ),
-                    validator: (value) => value == null || value.trim().isEmpty
-                        ? 'Nhập tên cuốn sổ.'
-                        : null,
-                  ),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: descriptionController,
-                    maxLength: 200,
-                    minLines: 1,
-                    maxLines: 3,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: _inputDecoration(
-                      'Mô tả (không bắt buộc)',
-                      Icons.notes_rounded,
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: descriptionController,
+                      maxLength: 200,
+                      minLines: 1,
+                      maxLines: 3,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        labelText: 'Mô tả (không bắt buộc)',
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'MÀU BÌA',
-                    style: TextStyle(
-                      color: muted,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.2,
-                      fontFamily: 'sans-serif',
+                    const Text(
+                      'Màu bìa',
+                      style: TextStyle(color: ink, fontWeight: FontWeight.w700),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 12,
-                    children: covers.entries.map((entry) {
-                      final selected = selectedCover == entry.key;
-                      return GestureDetector(
-                        onTap: () =>
-                            setSheetState(() => selectedCover = entry.key),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: entry.value,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: selected ? ink : Colors.transparent,
-                              width: 2.5,
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: journalCoverColors.entries.map((entry) {
+                        final selected = selectedCover == entry.key;
+                        return Semantics(
+                          selected: selected,
+                          child: IconButton(
+                            tooltip: colorLabels[entry.key]!,
+                            onPressed: () =>
+                                setSheetState(() => selectedCover = entry.key),
+                            style: IconButton.styleFrom(
+                              backgroundColor: entry.value,
+                              foregroundColor: paper,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                            ),
+                            icon: Icon(
+                              selected ? Icons.check_rounded : Icons.circle,
+                              size: selected ? 21 : 7,
+                              color: selected ? paper : Colors.transparent,
                             ),
                           ),
-                          child: selected
-                              ? const Icon(
-                                  Icons.check_rounded,
-                                  color: Colors.white,
-                                  size: 20,
-                                )
-                              : null,
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 22),
+                    FilledButton(
                       onPressed: () {
                         if (formKey.currentState?.validate() != true) return;
                         Navigator.pop(
@@ -655,25 +613,17 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                           ),
                         );
                       },
-                      icon: const Icon(Icons.add_rounded),
-                      label: const Text('Tạo sổ'),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(52),
-                        backgroundColor: green,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                      ),
+                      child: const Text('Tạo sổ'),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
+    await closing;
     titleController.dispose();
     descriptionController.dispose();
     if (draft == null || !mounted) return;
@@ -711,86 +661,118 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<String> _currentDriveStatus() async {
+    if (_driveRegistrationUser == _user?.id) await _driveRegistration;
+    final status = (await _driveAction('drive-status', {}))['status'];
+    if (status == 'linked' || status == 'unlinked' || status == 'reauthorize') {
+      return status as String;
+    }
+    throw StateError('Chưa kiểm tra được quyền Drive.');
+  }
+
   Future<void> _settingsSheet() async {
     final info = await PackageInfo.fromPlatform();
     if (!mounted) return;
+    final email = _user?.email;
+    Future<String>? permission = _user == null ? null : _currentDriveStatus();
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: paper,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-      ),
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 16, 22, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(child: _sheetHandle),
-              const SizedBox(height: 20),
-              const Text(
-                'Cài đặt',
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (_user != null)
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const JournalHeading('Cài đặt'),
+                const SizedBox(height: 16),
+                if (permission != null) ...[
+                  Card(
+                    margin: EdgeInsets.zero,
+                    color: cream,
+                    elevation: 0,
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.account_circle_outlined,
+                        color: green,
+                      ),
+                      title: Text(
+                        email ?? 'Tài khoản Google',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  FutureBuilder<String>(
+                    future: permission,
+                    builder: (context, snapshot) {
+                      final state =
+                          snapshot.connectionState != ConnectionState.done
+                          ? 'loading'
+                          : snapshot.data ?? 'error';
+                      final label = switch (state) {
+                        'loading' => 'Đang kiểm tra quyền…',
+                        'linked' => 'Đã cấp quyền',
+                        'unlinked' => 'Chưa cấp quyền',
+                        'reauthorize' => 'Cần cấp lại quyền',
+                        _ => 'Chưa kiểm tra được quyền',
+                      };
+                      return ListTile(
+                        leading: Icon(
+                          state == 'linked'
+                              ? Icons.cloud_done_outlined
+                              : Icons.cloud_outlined,
+                          color: green,
+                        ),
+                        title: const Text('Google Drive'),
+                        subtitle: Text(label),
+                        trailing: state == 'linked' || state == 'loading'
+                            ? null
+                            : const Icon(Icons.chevron_right_rounded),
+                        onTap: switch (state) {
+                          'unlinked' || 'reauthorize' => () {
+                            Navigator.pop(context);
+                            unawaited(_signIn());
+                          },
+                          'error' => () => setSheetState(
+                            () => permission = _currentDriveStatus(),
+                          ),
+                          _ => null,
+                        },
+                      );
+                    },
+                  ),
+                ],
                 ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFFE5D6C1),
-                    child: Icon(Icons.person_outline_rounded, color: green),
+                  leading: const Icon(
+                    Icons.system_update_alt_rounded,
+                    color: green,
                   ),
-                  title: const Text(
-                    'Tài khoản Google',
-                    style: TextStyle(color: ink, fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    _user!.email ?? 'Đã đăng nhập',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              if (_user != null)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.cloud_outlined, color: green),
-                  title: const Text('Cấp quyền Google Drive'),
+                  title: const Text('Cập nhật ứng dụng'),
+                  subtitle: Text('Phiên bản ${info.version}'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () {
                     Navigator.pop(context);
-                    unawaited(_signIn());
+                    unawaited(_checkForRelease(manual: true));
                   },
                 ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(
-                  Icons.system_update_alt_rounded,
-                  color: green,
-                ),
-                title: const Text('Cập nhật ứng dụng'),
-                subtitle: Text(
-                  'Phiên bản ${info.version} · Tải APK và mở cài đặt',
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  unawaited(_checkForRelease(manual: true));
-                },
-              ),
-              if (_user != null)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.logout_rounded, color: clay),
-                  title: const Text('Đăng xuất', style: TextStyle(color: clay)),
-                  onTap: () {
-                    Navigator.pop(context);
-                    unawaited(_signOut());
-                  },
-                ),
-            ],
+                if (permission != null)
+                  ListTile(
+                    leading: const Icon(Icons.logout_rounded, color: clay),
+                    title: const Text(
+                      'Đăng xuất',
+                      style: TextStyle(color: clay),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      unawaited(_signOut());
+                    },
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -805,40 +787,6 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
       });
     }
   }
-
-  static Widget get _sheetHandle => Container(
-    width: 42,
-    height: 4,
-    decoration: BoxDecoration(
-      color: const Color(0xFFDCCDB8),
-      borderRadius: BorderRadius.circular(8),
-    ),
-  );
-
-  InputDecoration _inputDecoration(String label, IconData icon) =>
-      InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, size: 19, color: muted),
-        filled: true,
-        fillColor: const Color(0xFFFFFCF5),
-        counterStyle: const TextStyle(
-          fontFamily: 'sans-serif',
-          fontSize: 10,
-          color: muted,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE3D7C4)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE3D7C4)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: green, width: 1.5),
-        ),
-      );
 
   Future<void> _capture({XFile? fromGallery}) async {
     final user = _user;
@@ -904,93 +852,80 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     if (preferred > 0) writable.insert(0, writable.removeAt(preferred));
     return showModalBottomSheet<MemoryBook>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: paper,
       builder: (context) => SafeArea(
+        top: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * .78,
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Center(child: _sheetHandle),
-                const SizedBox(height: 16),
                 Row(
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(13),
+                      borderRadius: BorderRadius.circular(14),
                       child: Image.file(
                         File(source.path),
-                        width: 76,
-                        height: 76,
+                        width: 62,
+                        height: 62,
                         fit: BoxFit.cover,
+                        cacheWidth: 160,
+                        errorBuilder: (_, _, _) => const SizedBox(
+                          width: 62,
+                          height: 62,
+                          child: Icon(Icons.photo_outlined),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 13),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Lưu vào sổ',
-                            style: TextStyle(
-                              color: ink,
-                              fontSize: 23,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
+                      child: JournalHeading(
+                        'Lưu vào sổ',
+                        subtitle:
                             '${capturedAt.day}/${capturedAt.month}/${capturedAt.year}',
-                            style: const TextStyle(color: muted),
-                          ),
-                        ],
+                        trailing: IconButton(
+                          tooltip: 'Hủy',
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'Hủy',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close_rounded, color: ink),
                     ),
                   ],
                 ),
-                const SizedBox(height: 13),
+                const SizedBox(height: 15),
                 Flexible(
                   child: ListView.separated(
                     shrinkWrap: true,
                     itemCount: writable.length,
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(height: 6),
+                    separatorBuilder: (_, _) => const SizedBox(height: 7),
                     itemBuilder: (context, index) {
                       final book = writable[index];
                       final recent = book.id == recentBook;
                       return ListTile(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
                         ),
-                        tileColor: recent
-                            ? const Color(0xFFE6EBDE)
-                            : const Color(0xFFF3EFE3),
-                        leading: Container(
-                          width: 34,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: book.color,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Icon(
-                            Icons.menu_book_rounded,
-                            color: Colors.white,
-                            size: 18,
-                          ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        tileColor: recent ? const Color(0xFFE6EDDF) : cream,
+                        leading: JournalBookCover(
+                          color: book.color,
+                          width: 36,
+                          height: 44,
                         ),
                         title: Text(
                           book.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text(
                           recent ? 'Dùng gần đây · ${book.owner}' : book.owner,
@@ -1160,10 +1095,8 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(26),
           ),
-          title: const Text(
-            'Có bản cập nhật mới',
-            style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-          ),
+          icon: const Icon(Icons.system_update_alt_rounded, color: green),
+          title: const Text('Có bản cập nhật mới'),
           content: Text(
             Platform.isAndroid
                 ? 'Phiên bản $tag đã sẵn sàng. App sẽ tải APK rồi mở trình cài đặt Android.'
@@ -1218,7 +1151,12 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CircularProgressIndicator(value: value, color: green),
+                LinearProgressIndicator(
+                  value: value,
+                  color: green,
+                  minHeight: 5,
+                  borderRadius: BorderRadius.circular(5),
+                ),
                 const SizedBox(height: 18),
                 Text(
                   value == null
@@ -1287,14 +1225,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            message,
-            style: const TextStyle(fontFamily: 'sans-serif'),
-          ),
-        ),
-      );
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   String _inviteCode(String source) {
@@ -1336,10 +1267,8 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(28),
           ),
-          title: const Text(
-            'Lời mời vào sổ',
-            style: TextStyle(color: ink, fontWeight: FontWeight.w800),
-          ),
+          icon: const Icon(Icons.mark_email_unread_outlined, color: green),
+          title: const Text('Lời mời vào sổ'),
           content: Text(
             '“${invite['title']}”\nChủ sổ: ${invite['owner_name']}\nQuyền: ${invite['role'] == 'editor' ? 'Có thể chỉnh sửa' : 'Chỉ xem'}',
             style: const TextStyle(height: 1.6),
@@ -1372,270 +1301,270 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   Future<void> _inviteSheet() async {
     final controller = TextEditingController();
     var scannerOpen = false;
-    await showModalBottomSheet<void>(
+    var scanStarted = false;
+    var detected = false;
+    var openingScanner = false;
+    Future<dynamic>? closing;
+    final code = await showModalBottomSheet<String>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: paper,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-      ),
-      builder: (context) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            22,
-            14,
-            22,
-            MediaQuery.viewInsetsOf(context).bottom + 28,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 42,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDCCDB8),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
+      builder: (context) {
+        closing = ModalRoute.of(context)?.completed;
+        return StatefulBuilder(
+          builder: (context, setSheetState) => SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                0,
+                20,
+                MediaQuery.viewInsetsOf(context).bottom + 20,
               ),
-              const SizedBox(height: 20),
-              Text(
-                scannerOpen ? 'Quét mã lời mời' : 'Thêm sổ được mời',
-                style: const TextStyle(
-                  color: ink,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                scannerOpen ? 'Đưa mã QR vào khung hình.' : 'Quét mã QR từ chủ sổ hoặc nhập mã mời để xem quyền trước khi tham gia.',
-                style: const TextStyle(color: muted, height: 1.45),
-              ),
-              const SizedBox(height: 16),
-              if (scannerOpen)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(22),
-                  child: SizedBox(
-                    height: 330,
-                    child: MobileScanner(
-                      onDetect: (capture) {
-                        final code = capture.barcodes.firstOrNull?.rawValue;
-                        if (code != null) {
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  JournalHeading(
+                    scannerOpen ? 'Quét mã QR' : 'Nhận lời mời',
+                    subtitle: scannerOpen
+                        ? 'Đưa mã mời vào giữa khung hình.'
+                        : null,
+                    trailing: IconButton(
+                      tooltip: scannerOpen ? 'Nhập mã mời' : 'Đóng',
+                      icon: Icon(
+                        scannerOpen
+                            ? Icons.keyboard_outlined
+                            : Icons.close_rounded,
+                      ),
+                      onPressed: () {
+                        if (scannerOpen) {
+                          setSheetState(() => scannerOpen = false);
+                        } else {
                           Navigator.pop(context);
-                          unawaited(_previewInvite(code));
                         }
                       },
                     ),
                   ),
-                )
-              else ...[
-                OutlinedButton.icon(
-                  onPressed: () => setSheetState(() => scannerOpen = true),
-                  icon: const Icon(Icons.qr_code_scanner_rounded),
-                  label: const Text('Quét mã QR'),
-                  style: _softButtonStyle,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: controller,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(
-                    labelText: 'MÃ MỜI',
-                    hintText: 'Dán hoặc nhập mã',
-                    border: OutlineInputBorder(),
-                    filled: true,
-                    fillColor: Color(0xFFFFFCF5),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      unawaited(_previewInvite(controller.text));
-                    },
-                    child: const Text('Xem lời mời'),
-                  ),
-                ),
-              ],
-            ],
+                  const SizedBox(height: 16),
+                  if (scannerOpen)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: SizedBox(
+                        height: (MediaQuery.sizeOf(context).height * .44)
+                            .clamp(140, 370)
+                            .toDouble(),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            MobileScanner(
+                              onDetect: (capture) {
+                                final raw =
+                                    capture.barcodes.firstOrNull?.rawValue;
+                                if (raw == null ||
+                                    detected ||
+                                    !context.mounted) {
+                                  return;
+                                }
+                                detected = true;
+                                Navigator.pop(context, raw);
+                              },
+                            ),
+                            IgnorePointer(
+                              child: Center(
+                                child: Container(
+                                  width: 180,
+                                  height: 130,
+                                  decoration: BoxDecoration(
+                                    border: Border.all(
+                                      color: cameraGold,
+                                      width: 3,
+                                    ),
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else ...[
+                    TextField(
+                      controller: controller,
+                      textCapitalization: TextCapitalization.characters,
+                      textInputAction: TextInputAction.go,
+                      onSubmitted: (value) => Navigator.pop(context, value),
+                      decoration: const InputDecoration(
+                        labelText: 'Mã mời',
+                        prefixIcon: Icon(Icons.key_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(context, controller.text),
+                      child: const Text('Xem lời mời'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        if (openingScanner) return;
+                        openingScanner = true;
+                        if (!scanStarted) {
+                          scanStarted = true;
+                          _cameraEpoch++;
+                          final active = _camera;
+                          setState(() {
+                            _albumOpen = true;
+                            _camera = null;
+                            _cameraLoading = true;
+                          });
+                          await active?.dispose();
+                        }
+                        openingScanner = false;
+                        if (context.mounted) {
+                          setSheetState(() => scannerOpen = true);
+                        }
+                      },
+                      icon: const Icon(Icons.qr_code_scanner_rounded),
+                      label: const Text('Quét mã QR'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
+    await closing;
     controller.dispose();
+    if (!mounted) return;
+    if (scanStarted) {
+      setState(() => _albumOpen = false);
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(_initializeCamera());
+      }
+    }
+    if (code != null) await _previewInvite(code);
   }
 
   Future<void> _showQueue() async {
     await showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
-      backgroundColor: paper,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-      ),
       builder: (context) => ValueListenableBuilder<int>(
         valueListenable: _queueChanges,
         builder: (context, _, _) {
           final pending = _visibleQueue;
           return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 42,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDCCDB8),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .76,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    JournalHeading(
+                      'Ảnh chờ đồng bộ',
+                      subtitle: pending.isEmpty
+                          ? null
+                          : '${pending.length} ảnh',
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Ảnh chờ đồng bộ',
-                          style: TextStyle(
-                            color: ink,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w800,
-                          ),
+                    const SizedBox(height: 12),
+                    if (pending.isEmpty)
+                      const Flexible(
+                        child: JournalEmpty(
+                          icon: Icons.cloud_done_outlined,
+                          title: 'Hàng đợi trống',
+                          detail: 'Ảnh đang gửi sẽ xuất hiện ở đây.',
                         ),
-                      ),
-                      Text(
-                        '${pending.length} ảnh',
-                        style: const TextStyle(color: muted),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (pending.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Center(
-                        child: Text(
-                          'Chưa có ảnh nào trong hàng đợi.',
-                          style: TextStyle(color: muted),
-                        ),
-                      ),
-                    ),
-                  Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: pending.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        final photo = pending[index];
-                        final sending = _sendingPhoto == photo.uploadId;
-                        final scheduled = _scheduledUploads.contains(
-                          photo.uploadId,
-                        );
-                        final error = _uploadErrors[photo.uploadId];
-                        final book = _books
-                            .where((item) => item.id == photo.bookId)
-                            .firstOrNull;
-                        return Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFFCF5),
-                            borderRadius: BorderRadius.circular(17),
-                          ),
-                          child: Row(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: pending.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            final photo = pending[index];
+                            final sending = _sendingPhoto == photo.uploadId;
+                            final scheduled = _scheduledUploads.contains(
+                              photo.uploadId,
+                            );
+                            final error = _uploadErrors[photo.uploadId];
+                            final book = _books
+                                .where((item) => item.id == photo.bookId)
+                                .firstOrNull;
+                            return ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                              tileColor: cream,
+                              leading: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
                                 child: Image.file(
                                   File(photo.filePath),
-                                  width: 64,
-                                  height: 64,
+                                  width: 52,
+                                  height: 52,
+                                  cacheWidth: 140,
                                   fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) =>
-                                      Container(
-                                        width: 64,
-                                        height: 64,
-                                        color: const Color(0xFFEDE2D1),
-                                        child: const Icon(
-                                          Icons.broken_image_outlined,
-                                        ),
-                                      ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      book?.title ?? 'Sổ đã chọn',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: ink,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      sending
-                                          ? 'Đang gửi…'
-                                          : scheduled
-                                          ? 'Đang xếp hàng…'
-                                          : error ?? 'Chờ gửi',
-                                      style: TextStyle(
-                                        color: error == null ? muted : clay,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (sending)
-                                const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              else if (!scheduled)
-                                IconButton(
-                                  tooltip: 'Gửi lại ảnh',
-                                  onPressed: () => _scheduleUpload(photo),
-                                  icon: const Icon(
-                                    Icons.refresh_rounded,
-                                    color: clay,
+                                  errorBuilder: (_, _, _) => const SizedBox(
+                                    width: 52,
+                                    height: 52,
+                                    child: Icon(Icons.broken_image_outlined),
                                   ),
                                 ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  if (pending.isNotEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
-                      child: Text(
-                        'Ảnh vẫn ở trên điện thoại cho đến khi gửi thành công.',
-                        style: TextStyle(
-                          color: muted,
-                          fontSize: 12,
-                          height: 1.4,
+                              ),
+                              title: Text(
+                                book?.title ?? 'Sổ đã chọn',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                sending
+                                    ? 'Đang gửi…'
+                                    : scheduled
+                                    ? 'Đang xếp hàng…'
+                                    : error ?? 'Chờ gửi',
+                                style: TextStyle(
+                                  color: error == null ? muted : clay,
+                                ),
+                              ),
+                              trailing: sending
+                                  ? const SizedBox.square(
+                                      dimension: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : scheduled
+                                  ? null
+                                  : IconButton(
+                                      tooltip: 'Gửi lại ảnh',
+                                      onPressed: () => _scheduleUpload(photo),
+                                      icon: const Icon(
+                                        Icons.refresh_rounded,
+                                        color: clay,
+                                      ),
+                                    ),
+                            );
+                          },
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
@@ -1644,223 +1573,98 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     );
   }
 
-  ButtonStyle get _softButtonStyle => OutlinedButton.styleFrom(
-    foregroundColor: green,
-    minimumSize: const Size.fromHeight(48),
-    side: const BorderSide(color: Color(0xFFDCCDB8)),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-  );
-
   @override
   Widget build(BuildContext context) {
     final signedIn = _user != null;
-    final hasBook = _books.any((book) => book.canEdit);
     final cameraReady = _camera?.value.isInitialized ?? false;
     final canAdd =
-        signedIn && _queueReady && !_capturing && !_albumOpen && hasBook;
-    final canCapture = canAdd && cameraReady;
+        signedIn &&
+        _queueReady &&
+        !_capturing &&
+        !_albumOpen &&
+        _books.any((book) => book.canEdit);
     final queue = _visibleQueue;
     final failed = queue.any(
       (photo) => _uploadErrors.containsKey(photo.uploadId),
     );
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: cameraCanvas,
-        systemNavigationBarIconBrightness: Brightness.light,
-      ),
+      value: cameraSystemUi,
       child: Scaffold(
         backgroundColor: cameraCanvas,
         body: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.auto_stories_rounded,
-                          color: cameraGold,
-                          size: 24,
-                        ),
-                        const SizedBox(width: 9),
-                        const Expanded(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: LayoutBuilder(
+                builder: (context, bounds) {
+                  final compact =
+                      bounds.maxHeight < 360 && bounds.maxWidth > 440;
+                  final controls = Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _cameraAction(
+                        Icons.photo_library_outlined,
+                        'Thư viện',
+                        canAdd ? _pickPhoto : null,
+                      ),
+                      _shutter(canAdd && cameraReady),
+                      _cameraAction(
+                        Icons.cameraswitch_outlined,
+                        'Đổi camera',
+                        cameraReady && !_capturing
+                            ? () => unawaited(
+                                _initializeCamera(
+                                  direction:
+                                      _cameraDirection ==
+                                          CameraLensDirection.back
+                                      ? CameraLensDirection.front
+                                      : CameraLensDirection.back,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ],
+                  );
+                  final view = _cameraView(cameraReady);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _cameraToolbar(queue.length, failed, signedIn),
+                      const SizedBox(height: 8),
+                      if (compact)
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Expanded(child: view),
+                              SizedBox(width: 230, child: controls),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        Expanded(child: view),
+                        const SizedBox(height: 12),
+                        controls,
+                      ],
+                      if (_error != null && cameraReady || _uploading)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5),
                           child: Text(
-                            'Sổ Kỷ Niệm',
-                            maxLines: 1,
+                            _error != null && cameraReady
+                                ? _error!
+                                : 'Đang gửi ${queue.length} ảnh',
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: paper,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -.6,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: cameraGold,
+                              fontSize: 12,
                             ),
                           ),
                         ),
-                        TextButton.icon(
-                          onPressed: _capturing || _albumOpen
-                              ? null
-                              : _openAlbum,
-                          style: TextButton.styleFrom(
-                            foregroundColor: paper,
-                            padding: const EdgeInsets.symmetric(horizontal: 7),
-                          ),
-                          icon: const Icon(
-                            Icons.photo_album_outlined,
-                            size: 19,
-                          ),
-                          label: const Text('Album'),
-                        ),
-                        IconButton(
-                          tooltip: queue.isEmpty
-                              ? 'Hàng đợi'
-                              : 'Hàng đợi · ${queue.length} ảnh',
-                          onPressed: _showQueue,
-                          color: failed ? cameraGold : paper,
-                          icon: Badge.count(
-                            count: queue.length,
-                            isLabelVisible: queue.isNotEmpty,
-                            child: Icon(
-                              failed
-                                  ? Icons.cloud_off_outlined
-                                  : Icons.cloud_queue_rounded,
-                              size: 21,
-                            ),
-                          ),
-                        ),
-                        PopupMenuButton<String>(
-                          tooltip: 'Tùy chọn',
-                          icon: const Icon(
-                            Icons.more_horiz_rounded,
-                            color: paper,
-                          ),
-                          color: paper,
-                          onSelected: (choice) {
-                            switch (choice) {
-                              case 'new':
-                                unawaited(_createBookSheet());
-                              case 'invite':
-                                unawaited(_inviteSheet());
-                              case 'settings':
-                                unawaited(_settingsSheet());
-                            }
-                          },
-                          itemBuilder: (context) => [
-                            if (signedIn)
-                              PopupMenuItem(
-                                value: 'new',
-                                enabled: !_creatingBook,
-                                child: const Text('Tạo sổ'),
-                              ),
-                            if (signedIn)
-                              const PopupMenuItem(
-                                value: 'invite',
-                                child: Text('Nhận lời mời'),
-                              ),
-                            const PopupMenuItem(
-                              value: 'settings',
-                              child: Text('Cài đặt'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 7),
-                    Expanded(child: _cameraView(cameraReady)),
-                    const SizedBox(height: 11),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        _cameraAction(
-                          Icons.photo_library_outlined,
-                          'Thư viện',
-                          canAdd ? _pickPhoto : null,
-                        ),
-                        Semantics(
-                          label: 'Chụp ảnh',
-                          button: true,
-                          enabled: canCapture,
-                          child: GestureDetector(
-                            onTap: canCapture
-                                ? () => unawaited(_capture())
-                                : null,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              width: 74,
-                              height: 74,
-                              padding: const EdgeInsets.all(5),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: canCapture
-                                      ? cameraGold
-                                      : const Color(0xFF738079),
-                                  width: 2,
-                                ),
-                              ),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: canCapture ? paper : cameraTile,
-                                ),
-                                child: _capturing
-                                    ? const Padding(
-                                        padding: EdgeInsets.all(20),
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: paper,
-                                        ),
-                                      )
-                                    : Icon(
-                                        Icons.camera_alt_outlined,
-                                        color: canCapture
-                                            ? ink
-                                            : const Color(0xFFA9B5AD),
-                                        size: 27,
-                                      ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        _cameraAction(
-                          Icons.cameraswitch_rounded,
-                          'Đổi camera',
-                          cameraReady && !_capturing
-                              ? () => unawaited(
-                                  _initializeCamera(
-                                    direction:
-                                        _cameraDirection ==
-                                            CameraLensDirection.back
-                                        ? CameraLensDirection.front
-                                        : CameraLensDirection.back,
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    if (_error != null && cameraReady)
-                      Text(
-                        _error!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: cameraGold, fontSize: 12),
-                      )
-                    else if (_uploading)
-                      Text(
-                        'Đang gửi ${queue.length} ảnh',
-                        style: const TextStyle(color: cameraGold, fontSize: 12),
-                      )
-                    else
-                      const SizedBox(height: 14),
-                  ],
-                ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -1869,21 +1673,164 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     );
   }
 
+  Widget _cameraToolbar(int pending, bool failed, bool signedIn) => Row(
+    children: [
+      const Expanded(
+        child: Row(
+          children: [
+            Icon(Icons.auto_stories_rounded, color: cameraGold, size: 21),
+            SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                'Sổ Kỷ Niệm',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: paper,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -.65,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      TextButton.icon(
+        onPressed: _capturing || _albumOpen ? null : _openAlbum,
+        style: TextButton.styleFrom(
+          foregroundColor: paper,
+          backgroundColor: cameraTile,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          minimumSize: const Size(0, 44),
+        ),
+        icon: const Icon(Icons.photo_album_outlined, size: 18),
+        label: const Text('Album'),
+      ),
+      IconButton(
+        tooltip: pending == 0 ? 'Hàng đợi' : 'Hàng đợi · $pending ảnh',
+        onPressed: _showQueue,
+        color: failed ? cameraGold : paper,
+        icon: Badge.count(
+          count: pending,
+          isLabelVisible: pending > 0,
+          backgroundColor: cameraGold,
+          textColor: cameraCanvas,
+          child: Icon(
+            failed ? Icons.cloud_off_outlined : Icons.cloud_upload_outlined,
+            size: 20,
+          ),
+        ),
+      ),
+      PopupMenuButton<String>(
+        tooltip: 'Tùy chọn',
+        icon: const Icon(Icons.more_horiz_rounded, color: paper),
+        onSelected: (choice) {
+          switch (choice) {
+            case 'new':
+              unawaited(_createBookSheet());
+            case 'invite':
+              unawaited(_inviteSheet());
+            case 'settings':
+              unawaited(_settingsSheet());
+          }
+        },
+        itemBuilder: (context) => [
+          if (signedIn)
+            PopupMenuItem(
+              value: 'new',
+              enabled: !_creatingBook,
+              child: const ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.add_rounded),
+                title: Text('Tạo sổ'),
+              ),
+            ),
+          if (signedIn)
+            const PopupMenuItem(
+              value: 'invite',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.qr_code_scanner_rounded),
+                title: Text('Nhận lời mời'),
+              ),
+            ),
+          const PopupMenuItem(
+            value: 'settings',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.settings_outlined),
+              title: Text('Cài đặt'),
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  Widget _shutter(bool enabled) => Semantics(
+    label: 'Chụp ảnh',
+    button: true,
+    enabled: enabled,
+    child: Material(
+      shape: const CircleBorder(),
+      color: Colors.transparent,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: enabled
+            ? () {
+                unawaited(HapticFeedback.lightImpact());
+                unawaited(_capture());
+              }
+            : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 72,
+          height: 72,
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: enabled ? cameraGold : cameraMuted.withValues(alpha: .45),
+              width: 2,
+            ),
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: enabled ? cameraGold : cameraTile,
+            ),
+            child: _capturing
+                ? const Padding(
+                    padding: EdgeInsets.all(19),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: cameraGold,
+                    ),
+                  )
+                : Icon(
+                    Icons.camera_alt_outlined,
+                    color: enabled ? cameraCanvas : cameraMuted,
+                    size: 26,
+                  ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _cameraView(bool ready) {
     final camera = _camera;
     final now = DateTime.now();
-    final frameColor = ready ? const Color(0xFF0E1B16) : cameraTile;
     final signedIn = _user != null;
-    final hasBook = _books.any((book) => book.canEdit);
+    final needsBook = signedIn && !_books.any((book) => book.canEdit);
     return ClipRRect(
-      borderRadius: const BorderRadius.only(
-        topLeft: Radius.circular(29),
-        topRight: Radius.circular(29),
-        bottomLeft: Radius.circular(29),
-        bottomRight: Radius.circular(9),
-      ),
+      borderRadius: BorderRadius.circular(27),
       child: ColoredBox(
-        color: frameColor,
+        color: cameraTile,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -1908,106 +1855,104 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
             else if (_cameraLoading)
               const Center(child: CircularProgressIndicator(color: cameraGold))
             else
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.camera_alt_outlined,
-                        color: cameraGold,
-                        size: 34,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        _error ?? 'Camera chưa sẵn sàng',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: paper, fontSize: 15),
-                      ),
-                      TextButton(
-                        onPressed: () => unawaited(_initializeCamera()),
-                        style: TextButton.styleFrom(
-                          foregroundColor: cameraGold,
-                        ),
-                        child: const Text('Mở lại camera'),
-                      ),
-                    ],
-                  ),
+              JournalEmpty(
+                icon: Icons.camera_alt_outlined,
+                title: 'Camera chưa sẵn sàng',
+                detail: _error,
+                dark: true,
+                action: TextButton(
+                  onPressed: () => unawaited(_initializeCamera()),
+                  style: TextButton.styleFrom(foregroundColor: cameraGold),
+                  child: const Text('Mở lại camera'),
                 ),
               ),
-            Positioned(
-              left: 14,
-              top: 14,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: const Color(0xC0162720),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
+            if (ready)
+              Positioned(
+                left: 14,
+                top: 14,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC151A16),
+                    borderRadius: BorderRadius.circular(13),
                   ),
-                  child: Text(
-                    '${now.day.toString().padLeft(2, '0')} / ${now.month.toString().padLeft(2, '0')}',
-                    style: const TextStyle(
-                      color: paper,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.1,
-                      fontSize: 12,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    child: Text(
+                      '${now.day.toString().padLeft(2, '0')} / ${now.month.toString().padLeft(2, '0')}',
+                      style: const TextStyle(
+                        color: paper,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            if ((!signedIn && _client != null) || signedIn && !hasBook)
-              Positioned(
-                left: 14,
-                right: 14,
-                bottom: 14,
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: cameraGold,
-                          foregroundColor: cameraCanvas,
-                          minimumSize: const Size(0, 46),
-                        ),
-                        onPressed: signedIn
-                            ? (_creatingBook || _booksBusy
-                                  ? null
-                                  : _createBookSheet)
-                            : (_authBusy ? null : _signIn),
-                        icon: Icon(
-                          signedIn ? Icons.add_rounded : Icons.login_rounded,
-                          size: 19,
-                        ),
-                        label: Text(
-                          signedIn
-                              ? (_booksBusy
-                                    ? 'Đang tải sổ…'
-                                    : 'Tạo sổ để lưu ảnh')
-                              : (_authBusy
-                                    ? 'Đang mở Google…'
-                                    : 'Đăng nhập với Google'),
+            if ((!signedIn && _client != null) || needsBook)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 350),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xE8151A16),
+                        border: Border.all(color: const Color(0x505E6859)),
+                        borderRadius: BorderRadius.circular(21),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: cameraGold,
+                                foregroundColor: cameraCanvas,
+                              ),
+                              onPressed: signedIn
+                                  ? (_creatingBook || _booksBusy
+                                        ? null
+                                        : _createBookSheet)
+                                  : (_authBusy ? null : _signIn),
+                              icon: Icon(
+                                signedIn
+                                    ? Icons.add_rounded
+                                    : Icons.login_rounded,
+                                size: 19,
+                              ),
+                              label: Text(
+                                signedIn
+                                    ? (_booksBusy
+                                          ? 'Đang tải sổ…'
+                                          : 'Tạo sổ để lưu ảnh')
+                                    : (_authBusy
+                                          ? 'Đang mở Google…'
+                                          : 'Đăng nhập với Google'),
+                              ),
+                            ),
+                            if (!signedIn)
+                              TextButton(
+                                onPressed: _authBusy
+                                    ? null
+                                    : () =>
+                                          unawaited(_signIn(withDrive: false)),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: paper,
+                                ),
+                                child: const Text('Chỉ đăng nhập'),
+                              )
+                            else
+                              const SizedBox(height: 8),
+                          ],
                         ),
                       ),
-                      if (!signedIn)
-                        TextButton(
-                          onPressed: _authBusy
-                              ? null
-                              : () => unawaited(_signIn(withDrive: false)),
-                          style: TextButton.styleFrom(
-                            foregroundColor: paper,
-                            backgroundColor: cameraCanvas,
-                          ),
-                          child: const Text('Chỉ đăng nhập'),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -2018,14 +1963,13 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   }
 
   Widget _cameraAction(IconData icon, String label, VoidCallback? onTap) =>
-      SizedBox(
-        width: 89,
+      Expanded(
         child: TextButton(
           onPressed: onTap,
           style: TextButton.styleFrom(
             foregroundColor: paper,
-            disabledForegroundColor: const Color(0xFFA4B0A9),
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            disabledForegroundColor: cameraMuted.withValues(alpha: .55),
+            padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 3),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2041,7 +1985,12 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                 ),
               ),
               const SizedBox(height: 4),
-              Text(label, maxLines: 1, style: const TextStyle(fontSize: 11)),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11),
+              ),
             ],
           ),
         ),

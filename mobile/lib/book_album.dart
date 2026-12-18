@@ -7,10 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-const _background = Color(0xFF142620);
-const _surface = Color(0xFF263B31);
-const _ink = Color(0xFFFBF8EF);
-const _accent = Color(0xFFEFC880);
+import 'journal_style.dart';
 
 class AlbumBook {
   const AlbumBook(this.id, this.title, this.role, this.color);
@@ -251,11 +248,17 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
           builder: (context) => StreamBuilder<AuthState>(
             stream: widget.client.auth.onAuthStateChange,
             builder: (context, _) => Scaffold(
-              backgroundColor: _background,
+              backgroundColor: cameraCanvas,
               appBar: AppBar(
-                backgroundColor: _background,
-                foregroundColor: _ink,
+                backgroundColor: cameraCanvas,
+                foregroundColor: paper,
                 surfaceTintColor: Colors.transparent,
+                systemOverlayStyle: cameraSystemUi,
+                titleTextStyle: const TextStyle(
+                  color: paper,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
                 title: Text(
                   book.title,
                   maxLines: 1,
@@ -265,7 +268,10 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
               body: SafeArea(
                 top: false,
                 child: widget.client.auth.currentUser?.id != widget.userId
-                    ? _albumMessage('Hãy đăng nhập lại để xem album.')
+                    ? _albumMessage(
+                        'Hãy đăng nhập lại để xem album.',
+                        dark: true,
+                      )
                     : _AlbumViewer(
                         photos: photos,
                         initialIndex: startIndex,
@@ -288,26 +294,14 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
         if (!popped && _book != null) _closeBook();
       },
       child: Scaffold(
-        backgroundColor: _background,
+        backgroundColor: cream,
         appBar: AppBar(
-          backgroundColor: _background,
-          foregroundColor: _ink,
-          surfaceTintColor: Colors.transparent,
+          leading: book == null ? null : BackButton(onPressed: _closeBook),
           title: Text(
             book?.title ?? 'Album',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          actions: [
-            if (book != null)
-              TextButton.icon(
-                onPressed: _closeBook,
-                style: TextButton.styleFrom(foregroundColor: _accent),
-                icon: const Icon(Icons.auto_stories_outlined, size: 19),
-                label: const Text('Đổi sổ'),
-              ),
-            const SizedBox(width: 8),
-          ],
         ),
         body: SafeArea(
           top: false,
@@ -321,7 +315,7 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
                   builder: (context, snapshot) {
                     if (snapshot.connectionState != ConnectionState.done) {
                       return const Center(
-                        child: CircularProgressIndicator(color: _accent),
+                        child: CircularProgressIndicator(color: green),
                       );
                     }
                     if (snapshot.hasError) {
@@ -347,44 +341,108 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
   }
 
   Widget _bookList() {
-    if (widget.books.isEmpty) return _albumMessage('Bạn chưa có sổ nào.');
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
-      itemCount: widget.books.length,
-      separatorBuilder: (context, index) => const SizedBox(height: 8),
-      itemBuilder: (context, index) {
-        final book = widget.books[index];
-        return ListTile(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          tileColor: _surface,
-          textColor: _ink,
-          iconColor: _accent,
-          leading: Container(
-            width: 36,
-            height: 44,
-            decoration: BoxDecoration(
-              color: book.color,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: const Icon(
-              Icons.photo_album_outlined,
-              color: _ink,
-              size: 19,
-            ),
-          ),
-          title: Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-            book.role,
-            style: const TextStyle(color: Color(0xFFD0DAD1)),
-          ),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => _openBook(book),
-        );
-      },
+    if (widget.books.isEmpty) {
+      return _albumMessage(
+        'Bạn chưa có sổ nào.',
+        icon: Icons.auto_stories_outlined,
+      );
+    }
+    final own = widget.books
+        .where((book) => book.role == 'Sổ của tôi')
+        .toList();
+    final shared = widget.books
+        .where((book) => book.role != 'Sổ của tôi')
+        .toList();
+    return CustomScrollView(
+      slivers: [
+        if (own.isNotEmpty) ..._bookSection('Sổ của tôi', own),
+        if (shared.isNotEmpty) ..._bookSection('Sổ được mời', shared),
+        const SliverToBoxAdapter(child: SizedBox(height: 20)),
+      ],
     );
   }
+
+  List<Widget> _bookSection(String title, List<AlbumBook> books) => [
+    SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+        child: Semantics(
+          header: true,
+          child: Text(
+            title,
+            style: const TextStyle(
+              color: ink,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
+    ),
+    SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      sliver: SliverGrid.builder(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 230,
+          mainAxisExtent: 158,
+          crossAxisSpacing: 11,
+          mainAxisSpacing: 11,
+        ),
+        itemCount: books.length,
+        itemBuilder: (context, index) {
+          final book = books[index];
+          return Material(
+            color: paper,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: journalLine),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _openBook(book),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: JournalBookCover(
+                          color: book.color,
+                          width: 50,
+                          height: 60,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      book.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: ink,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        height: 1.2,
+                      ),
+                    ),
+                    if (book.role != 'Sổ của tôi')
+                      Text(
+                        book.role.replaceFirst('Được mời · ', ''),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: muted, fontSize: 11),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  ];
 
   @override
   void dispose() {
@@ -426,7 +484,7 @@ class _AlbumGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      const gap = 5.0;
+      const gap = 7.0;
       final columns = (constraints.maxWidth / 115).floor().clamp(2, 6);
       final rows = <({int first, int size, bool heading})>[];
       for (var first = 0; first < photos.length;) {
@@ -442,7 +500,7 @@ class _AlbumGrid extends StatelessWidget {
         first = end;
       }
       return ListView.builder(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 22),
         itemCount: rows.length,
         itemBuilder: (context, rowIndex) {
           final row = rows[rowIndex];
@@ -453,20 +511,22 @@ class _AlbumGrid extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      first.dateLabel,
-                      style: const TextStyle(
-                        color: _ink,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16,
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        first.dateLabel,
+                        style: const TextStyle(
+                          color: ink,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                        ),
                       ),
                     ),
                   ),
                   Text(
                     '${first.count} ảnh',
-                    style: const TextStyle(color: _accent, fontSize: 12),
+                    style: const TextStyle(color: muted, fontSize: 12),
                   ),
                 ],
               ),
@@ -525,12 +585,12 @@ class _AlbumTileState extends State<_AlbumTile> {
 
   @override
   Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(6),
+    borderRadius: BorderRadius.circular(11),
     child: Stack(
       fit: StackFit.expand,
       children: [
         ColoredBox(
-          color: _surface,
+          color: const Color(0xFFE9E0D2),
           child: FutureBuilder<Uint8List>(
             future: _thumbnail,
             builder: (context, snapshot) {
@@ -541,7 +601,7 @@ class _AlbumTileState extends State<_AlbumTile> {
                     snapshot.hasError
                         ? Icons.broken_image_outlined
                         : Icons.photo_outlined,
-                    color: const Color(0xFFB4C3B9),
+                    color: muted,
                     size: 20,
                   ),
                 );
@@ -554,7 +614,7 @@ class _AlbumTileState extends State<_AlbumTile> {
                 errorBuilder: (context, error, stack) => const Center(
                   child: Icon(
                     Icons.broken_image_outlined,
-                    color: _accent,
+                    color: clay,
                     size: 20,
                   ),
                 ),
@@ -601,27 +661,43 @@ class _AlbumViewerState extends State<_AlbumViewer> {
         .toList();
     final next = await showModalBottomSheet<int>(
       context: context,
-      backgroundColor: _surface,
-      showDragHandle: true,
+      useSafeArea: true,
       builder: (context) => SafeArea(
-        child: ListView.builder(
-          itemCount: dates.length,
-          itemBuilder: (context, index) {
-            final (position, first) = dates[index];
-            final selected = first.day == widget.photos[_index].day;
-            return ListTile(
-              textColor: _ink,
-              iconColor: _accent,
-              title: Text(first.dateLabel),
-              trailing: selected
-                  ? const Icon(Icons.check_rounded)
-                  : Text(
-                      '${first.count} ảnh',
-                      style: const TextStyle(color: _ink),
-                    ),
-              onTap: () => Navigator.pop(context, position),
-            );
-          },
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const JournalHeading('Chọn ngày'),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: dates.length,
+                  itemBuilder: (context, index) {
+                    final (position, first) = dates[index];
+                    final selected = first.day == widget.photos[_index].day;
+                    return ListTile(
+                      selected: selected,
+                      selectedTileColor: cream,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      leading: const Icon(
+                        Icons.calendar_today_outlined,
+                        size: 19,
+                      ),
+                      title: Text(first.dateLabel),
+                      trailing: selected
+                          ? const Icon(Icons.check_rounded)
+                          : Text('${first.count} ảnh'),
+                      onTap: () => Navigator.pop(context, position),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -655,7 +731,7 @@ class _AlbumViewerState extends State<_AlbumViewer> {
             children: [
               IconButton(
                 tooltip: 'Ảnh trước',
-                color: _ink,
+                color: paper,
                 onPressed: _index > 0
                     ? () => _pages.previousPage(
                         duration: const Duration(milliseconds: 220),
@@ -664,17 +740,21 @@ class _AlbumViewerState extends State<_AlbumViewer> {
                     : null,
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
-              TextButton.icon(
-                onPressed: _chooseDay,
-                style: TextButton.styleFrom(foregroundColor: _accent),
-                icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                label: Text(
-                  '${current.dateLabel} · ${current.index + 1}/${current.count}',
+              Flexible(
+                child: TextButton.icon(
+                  onPressed: _chooseDay,
+                  style: TextButton.styleFrom(foregroundColor: cameraGold),
+                  icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                  label: Text(
+                    '${current.dateLabel} · ${current.index + 1}/${current.count}',
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ),
               IconButton(
                 tooltip: 'Ảnh tiếp theo',
-                color: _ink,
+                color: paper,
                 onPressed: _index + 1 < widget.photos.length
                     ? () => _pages.nextPage(
                         duration: const Duration(milliseconds: 220),
@@ -717,11 +797,17 @@ class _AlbumImageState extends State<_AlbumImage> {
     future: _image,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator(color: _accent));
+        return const Center(
+          child: CircularProgressIndicator(color: cameraGold),
+        );
       }
       final image = snapshot.data;
       if (snapshot.hasError || image == null) {
-        return _albumMessage('Không mở được ảnh này.', retry: _retry);
+        return _albumMessage(
+          'Không mở được ảnh này.',
+          retry: _retry,
+          dark: true,
+        );
       }
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -731,34 +817,33 @@ class _AlbumImageState extends State<_AlbumImage> {
           cacheWidth: 1800,
           semanticLabel:
               'Ảnh ${widget.photo.index + 1} ngày ${widget.photo.dateLabel}',
-          errorBuilder: (context, error, stack) =>
-              _albumMessage('Không đọc được ảnh này.', retry: _retry),
+          errorBuilder: (context, error, stack) => _albumMessage(
+            'Không đọc được ảnh này.',
+            retry: _retry,
+            dark: true,
+          ),
         ),
       );
     },
   );
 }
 
-Widget _albumMessage(String text, {VoidCallback? retry}) => Center(
-  child: Padding(
-    padding: const EdgeInsets.all(24),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Icons.photo_outlined, color: _accent, size: 34),
-        const SizedBox(height: 10),
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: _ink),
+Widget _albumMessage(
+  String title, {
+  VoidCallback? retry,
+  bool dark = false,
+  IconData icon = Icons.photo_outlined,
+}) => JournalEmpty(
+  icon: icon,
+  title: title,
+  dark: dark,
+  action: retry == null
+      ? null
+      : OutlinedButton(
+          onPressed: retry,
+          style: dark
+              ? OutlinedButton.styleFrom(foregroundColor: cameraGold)
+              : null,
+          child: const Text('Thử lại'),
         ),
-        if (retry != null)
-          TextButton(
-            onPressed: retry,
-            style: TextButton.styleFrom(foregroundColor: _accent),
-            child: const Text('Thử lại'),
-          ),
-      ],
-    ),
-  ),
 );
