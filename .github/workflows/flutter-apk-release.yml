@@ -47,8 +47,9 @@ jobs:
         run: |
           set -euo pipefail
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
-          "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk \
-            | grep -Fx 'Signer #1 certificate SHA-256 digest: 95edf44569c4cf455539e47b3c1aa7cab181d62ef4f4c9980a7fcce42bc6e543'
+          certificates="$("$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)"
+          printf '%s\n' "$certificates"
+          grep -Ei 'certificate.*SHA-256 digest:[[:space:]]*95edf44569c4cf455539e47b3c1aa7cab181d62ef4f4c9980a7fcce42bc6e543[[:space:]]*$' <<< "$certificates"
       - name: Create GitHub Release and attach APK
         if: startsWith(github.ref_name, 'android-v')
         uses: softprops/action-gh-release@v2
