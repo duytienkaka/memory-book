@@ -14,6 +14,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart' hide XFile;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -411,6 +413,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
             MaterialPageRoute(
               builder: (albumContext) => BookAlbumPage(
                 onSettings: () => Navigator.pop(albumContext, true),
+                onShare: _shareBook,
                 initialBookId: _destination?.id,
                 books: _books
                     .map(
@@ -525,7 +528,10 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   }
 
   Future<void> _createBookSheet() async {
-    if (_user == null || _client == null) {
+    if (_creatingBook) return;
+    final creator = _user;
+    final client = _client;
+    if (creator == null || client == null) {
       _toast('Đăng nhập trước khi tạo sổ.');
       return;
     }
@@ -650,13 +656,13 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     await closing;
     titleController.dispose();
     descriptionController.dispose();
-    if (draft == null || !mounted) return;
+    if (draft == null || !mounted || creator.id != _user?.id) return;
     setState(() {
       _creatingBook = true;
       _error = null;
     });
     try {
-      final row = await _client!
+      final row = await client
           .from('books')
           .insert({
             'title': draft.title,
@@ -666,11 +672,13 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
           .select('id,title,cover_color')
           .single();
       final book = MemoryBook.fromMap(row, owner: 'Sổ của tôi');
-      if (mounted) {
-        setState(() {
+      if (!mounted || _user?.id != creator.id) return;
+      setState(() {
+        if (!_books.any((item) => item.id == book.id)) {
           _books = [..._books, book];
-        });
-      }
+        }
+        _selectedBookId = book.id;
+      });
       try {
         if (_driveRegistrationUser == _user?.id) await _driveRegistration;
         await _driveAction('book-folder', {'bookId': book.id});
@@ -679,7 +687,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
         _toast('Đã tạo sổ. Bạn có thể cấp quyền Google Drive trong Cài đặt.');
       }
     } catch (error) {
-      if (mounted) setState(() => _error = 'Chưa tạo được sổ. Hãy thử lại.');
+      _toast('Chưa tạo được sổ. Hãy thử lại.');
     } finally {
       if (mounted) setState(() => _creatingBook = false);
     }
@@ -1372,154 +1380,340 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _inviteSheet() async {
-    final controller = TextEditingController();
-    var scannerOpen = false;
-    var scanStarted = false;
-    var detected = false;
-    var openingScanner = false;
-    Future<dynamic>? closing;
-    final code = await showModalBottomSheet<String>(
+  Future<void> _shareBook([String? bookId]) async {
+    final client = _client;
+    if (client == null || _user == null) return;
+    final owned = _books.where((book) => book.owner == 'Sổ của tôi').toList();
+    if (owned.isEmpty) {
+      _toast('Tạo một cuốn sổ trước khi chia sẻ.');
+      return;
+    }
+    var selected =
+        owned
+            .where((book) => book.id == (bookId ?? _destination?.id))
+            .firstOrNull ??
+        owned.first;
+    var role = 'viewer';
+    var busy = false;
+    var copied = false;
+    String? code;
+    String? error;
+    await showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      builder: (context) {
-        closing = ModalRoute.of(context)?.completed;
-        return StatefulBuilder(
-          builder: (context, setSheetState) => SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                0,
-                20,
-                MediaQuery.viewInsetsOf(context).bottom + 20,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  JournalHeading(
-                    scannerOpen ? 'Quét mã QR' : 'Nhận lời mời',
-                    subtitle: scannerOpen
-                        ? 'Đưa mã mời vào giữa khung hình.'
-                        : null,
-                    trailing: IconButton(
-                      tooltip: scannerOpen ? 'Nhập mã mời' : 'Đóng',
-                      icon: Icon(
-                        scannerOpen
-                            ? Icons.keyboard_outlined
-                            : Icons.close_rounded,
-                      ),
-                      onPressed: () {
-                        if (scannerOpen) {
-                          setSheetState(() => scannerOpen = false);
-                        } else {
-                          Navigator.pop(context);
-                        }
-                      },
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                JournalHeading(
+                  'Chia sẻ sổ',
+                  subtitle: code == null ? null : selected.title,
+                ),
+                const SizedBox(height: 15),
+                if (code == null) ...[
+                  DropdownButtonFormField<MemoryBook>(
+                    initialValue: selected,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Cuốn sổ'),
+                    items: owned
+                        .map(
+                          (book) => DropdownMenuItem(
+                            value: book,
+                            child: Text(
+                              book.title,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: busy || bookId != null
+                        ? null
+                        : (book) {
+                            if (book != null) update(() => selected = book);
+                          },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: role,
+                    decoration: const InputDecoration(
+                      labelText: 'Quyền của người được mời',
                     ),
+                    items: const [
+                      DropdownMenuItem(value: 'viewer', child: Text('Chỉ xem')),
+                      DropdownMenuItem(
+                        value: 'editor',
+                        child: Text('Có thể chỉnh sửa'),
+                      ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (value) {
+                            if (value != null) update(() => role = value);
+                          },
                   ),
                   const SizedBox(height: 16),
-                  if (scannerOpen)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: SizedBox(
-                        height: (MediaQuery.sizeOf(context).height * .44)
-                            .clamp(140, 370)
-                            .toDouble(),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            MobileScanner(
-                              onDetect: (capture) {
-                                final raw =
-                                    capture.barcodes.firstOrNull?.rawValue;
-                                if (raw == null ||
-                                    detected ||
-                                    !context.mounted) {
-                                  return;
-                                }
-                                detected = true;
-                                Navigator.pop(context, raw);
-                              },
-                            ),
-                            IgnorePointer(
-                              child: Center(
-                                child: Container(
-                                  width: 180,
-                                  height: 130,
-                                  decoration: BoxDecoration(
-                                    border: Border.all(
-                                      color: cameraGold,
-                                      width: 3,
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            update(() {
+                              busy = true;
+                              error = null;
+                            });
+                            try {
+                              final result = await client
+                                  .rpc(
+                                    'issue_invite',
+                                    params: {
+                                      'target': selected.id,
+                                      'access_role': role,
+                                    },
+                                  )
+                                  .timeout(const Duration(seconds: 15));
+                              if (result is! String || result.isEmpty) {
+                                throw StateError('Missing invite');
+                              }
+                              if (context.mounted) update(() => code = result);
+                            } catch (_) {
+                              if (context.mounted) {
+                                update(
+                                  () => error =
+                                      'Chưa tạo được mã mời. Hãy thử lại.',
+                                );
+                              }
+                            } finally {
+                              if (context.mounted) update(() => busy = false);
+                            }
+                          },
+                    child: Text(busy ? 'Đang tạo mã…' : 'Tạo mã mời'),
+                  ),
+                ] else ...[
+                  Center(
+                    child: QrImageView(
+                      data: code!,
+                      size: 172,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    code!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    icon: const Icon(Icons.share_outlined),
+                    label: const Text('Chia sẻ mã mời'),
+                    onPressed: () async {
+                      try {
+                        await SharePlus.instance.share(
+                          ShareParams(
+                            text:
+                                'Mời bạn tham gia sổ “${selected.title}”. Mở Sổ Kỷ Niệm và nhập mã $code trong Nhận lời mời.',
+                          ),
+                        );
+                      } catch (_) {
+                        if (context.mounted) {
+                          update(
+                            () => error =
+                                'Chưa mở được chia sẻ. Bạn có thể sao chép mã.',
+                          );
+                        }
+                      }
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    icon: Icon(
+                      copied ? Icons.check_rounded : Icons.copy_outlined,
+                    ),
+                    label: Text(copied ? 'Đã sao chép' : 'Sao chép mã'),
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: code!));
+                      if (context.mounted) update(() => copied = true);
+                    },
+                  ),
+                ],
+                if (error != null)
+                  Text(error!, style: const TextStyle(color: clay)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _inviteSheet() async {
+    var value = '';
+    final result = await showModalBottomSheet<({String code, bool scan})>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            0,
+            20,
+            MediaQuery.viewInsetsOf(context).bottom + 20,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const JournalHeading('Nhận lời mời'),
+              const SizedBox(height: 16),
+              TextField(
+                textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.go,
+                onChanged: (text) => value = text,
+                onSubmitted: (text) =>
+                    Navigator.pop(context, (code: text, scan: false)),
+                decoration: const InputDecoration(
+                  labelText: 'Mã mời',
+                  prefixIcon: Icon(Icons.key_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () =>
+                    Navigator.pop(context, (code: value, scan: false)),
+                child: const Text('Xem lời mời'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.pop(context, (code: '', scan: true)),
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                label: const Text('Quét mã QR'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    final code = result.scan ? await _scanInvite() : result.code;
+    if (!mounted || code == null) return;
+    if (result.scan && code.isEmpty) {
+      unawaited(_inviteSheet());
+    } else {
+      await _previewInvite(code);
+    }
+  }
+
+  Future<String?> _scanInvite() async {
+    _cameraEpoch++;
+    final active = _camera;
+    setState(() {
+      _albumOpen = true;
+      _camera = null;
+      _cameraLoading = true;
+    });
+    try {
+      await active?.dispose();
+      if (!mounted) return null;
+      var detected = false;
+      final route = MaterialPageRoute<String>(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Quét mã QR')),
+          body: SafeArea(
+            child: Center(
+              child: LayoutBuilder(
+                builder: (context, bounds) {
+                  final side = min(
+                    324.0,
+                    min(
+                      bounds.maxWidth - 36,
+                      max(80.0, bounds.maxHeight - 100),
+                    ),
+                  );
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          'Đưa mã mời vào giữa khung hình.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: SizedBox.square(
+                          dimension: side,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              MobileScanner(
+                                onDetect: (capture) {
+                                  final raw =
+                                      capture.barcodes.firstOrNull?.rawValue;
+                                  if (raw == null ||
+                                      raw.trim().isEmpty ||
+                                      detected ||
+                                      !context.mounted) {
+                                    return;
+                                  }
+                                  detected = true;
+                                  Navigator.pop(context, raw);
+                                },
+                              ),
+                              IgnorePointer(
+                                child: Center(
+                                  child: Container(
+                                    width: side * .65,
+                                    height: side * .65,
+                                    decoration: BoxDecoration(
+                                      border: Border.all(
+                                        color: cameraGold,
+                                        width: 3,
+                                      ),
+                                      borderRadius: BorderRadius.circular(16),
                                     ),
-                                    borderRadius: BorderRadius.circular(16),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    )
-                  else ...[
-                    TextField(
-                      controller: controller,
-                      textCapitalization: TextCapitalization.characters,
-                      textInputAction: TextInputAction.go,
-                      onSubmitted: (value) => Navigator.pop(context, value),
-                      decoration: const InputDecoration(
-                        labelText: 'Mã mời',
-                        prefixIcon: Icon(Icons.key_outlined),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: () => Navigator.pop(context, ''),
+                        icon: const Icon(Icons.keyboard_outlined),
+                        label: const Text('Nhập mã mời'),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(context, controller.text),
-                      child: const Text('Xem lời mời'),
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        if (openingScanner) return;
-                        openingScanner = true;
-                        if (!scanStarted) {
-                          scanStarted = true;
-                          _cameraEpoch++;
-                          final active = _camera;
-                          setState(() {
-                            _albumOpen = true;
-                            _camera = null;
-                            _cameraLoading = true;
-                          });
-                          await active?.dispose();
-                        }
-                        openingScanner = false;
-                        if (context.mounted) {
-                          setSheetState(() => scannerOpen = true);
-                        }
-                      },
-                      icon: const Icon(Icons.qr_code_scanner_rounded),
-                      label: const Text('Quét mã QR'),
-                    ),
-                  ],
-                ],
+                    ],
+                  );
+                },
               ),
             ),
           ),
-        );
-      },
-    );
-    await closing;
-    controller.dispose();
-    if (!mounted) return;
-    if (scanStarted) {
-      setState(() => _albumOpen = false);
-      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-        unawaited(_initializeCamera());
+        ),
+      );
+      final code = await Navigator.of(context).push(route);
+      await route.completed;
+      return code;
+    } finally {
+      if (mounted) {
+        setState(() => _albumOpen = false);
+        if (WidgetsBinding.instance.lifecycleState ==
+            AppLifecycleState.resumed) {
+          unawaited(_initializeCamera());
+        }
       }
     }
-    if (code != null) await _previewInvite(code);
   }
 
   Future<void> _showQueue() async {
@@ -1701,17 +1895,60 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
             builder: (context, constraints) {
               final landscape =
                   constraints.maxWidth > 540 && constraints.maxHeight < 480;
+              final destinationControl = signedIn && writable
+                  ? Material(
+                      color: paper,
+                      borderRadius: BorderRadius.circular(20),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        dense: true,
+                        minTileHeight: 52,
+                        onTap: _capturing ? null : _chooseDestination,
+                        leading: const Icon(
+                          Icons.auto_stories_outlined,
+                          color: ink,
+                          size: 22,
+                        ),
+                        title: Text(
+                          destination?.title ?? 'Chọn sổ để lưu',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: ink,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: ink,
+                        ),
+                      ),
+                    )
+                  : null;
               final camera = LayoutBuilder(
                 builder: (context, space) {
+                  final reserve = destinationControl == null ? 0.0 : 65.0;
                   final side = min(
                     350.0,
-                    min(space.maxWidth - 4, space.maxHeight),
+                    min(space.maxWidth, space.maxHeight - reserve),
                   );
                   return Center(
-                    child: SizedBox.square(
-                      key: _previewKey,
-                      dimension: max(0, side),
-                      child: _cameraView(ready),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox.square(
+                          key: _previewKey,
+                          dimension: max(0.0, side),
+                          child: _cameraView(ready),
+                        ),
+                        if (destinationControl != null) ...[
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: min(350.0, space.maxWidth),
+                            child: destinationControl,
+                          ),
+                        ],
+                      ],
                     ),
                   );
                 },
@@ -1719,21 +1956,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
               final controls = Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (signedIn && writable)
-                    OutlinedButton.icon(
-                      onPressed: _capturing ? null : _chooseDestination,
-                      icon: const Icon(Icons.auto_stories_outlined, size: 20),
-                      label: Text(
-                        destination?.title ?? 'Chọn sổ để lưu',
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: paper,
-                        foregroundColor: ink,
-                      ),
-                    )
-                  else if (signedIn || _client != null)
+                  if ((!signedIn || !writable) && (signedIn || _client != null))
                     FilledButton(
                       onPressed: signedIn
                           ? (_creatingBook || _booksBusy
@@ -1763,7 +1986,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                         IconButton(
                           tooltip: 'Thư viện',
                           onPressed: canAdd ? _pickPhoto : null,
-                          icon: const Icon(Icons.photo_library_outlined),
+                          icon: const Icon(Icons.image_outlined, size: 26),
                         ),
                         _shutter(canAdd && ready),
                         IconButton(
@@ -1779,7 +2002,16 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                                   ),
                                 )
                               : null,
-                          icon: const Icon(Icons.cameraswitch_outlined),
+                          icon: const SizedBox.square(
+                            dimension: 27,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Icon(Icons.sync_rounded, size: 27),
+                                Icon(Icons.circle_outlined, size: 9),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1788,12 +2020,32 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
               );
               final toolbar = Row(
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'Sổ Kỷ Niệm',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: journalTitle,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: lavender,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.camera_alt_outlined,
+                            color: ink,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Flexible(
+                          child: Text(
+                            'Sổ Kỷ Niệm',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: journalTitle,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   if (signedIn)
@@ -1803,6 +2055,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                       onSelected: (value) {
                         if (value == 'new') unawaited(_createBookSheet());
                         if (value == 'invite') unawaited(_inviteSheet());
+                        if (value == 'share') unawaited(_shareBook());
                       },
                       itemBuilder: (context) => [
                         PopupMenuItem(
@@ -1814,6 +2067,11 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                           value: 'invite',
                           child: Text('Nhận lời mời'),
                         ),
+                        if (_books.any((book) => book.owner == 'Sổ của tôi'))
+                          const PopupMenuItem(
+                            value: 'share',
+                            child: Text('Chia sẻ sổ'),
+                          ),
                       ],
                     ),
                   IconButton(
@@ -2034,18 +2292,19 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
           duration: const Duration(milliseconds: 150),
           width: 72,
           height: 72,
-          padding: const EdgeInsets.all(5),
+          padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(
-              color: enabled ? cameraGold : journalLine,
-              width: 2,
+              color: enabled ? const Color(0xFFFFDEC6) : journalLine,
+              width: 3,
             ),
           ),
           child: DecoratedBox(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: enabled ? cameraGold : lavender,
+              color: enabled ? const Color(0xFFFF7835) : lavender,
+              border: Border.all(color: paper, width: 2),
             ),
             child: _capturing
                 ? const Padding(
@@ -2055,11 +2314,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                       color: cameraGold,
                     ),
                   )
-                : Icon(
-                    Icons.camera_alt_outlined,
-                    color: enabled ? ink : plum,
-                    size: 26,
-                  ),
+                : null,
           ),
         ),
       ),

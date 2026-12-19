@@ -28,6 +28,7 @@ class BookAlbumPage extends StatefulWidget {
     required this.publishableKey,
     required this.userId,
     this.onSettings,
+    this.onShare,
     this.initialBookId,
   });
 
@@ -37,6 +38,7 @@ class BookAlbumPage extends StatefulWidget {
   final String publishableKey;
   final String userId;
   final VoidCallback? onSettings;
+  final ValueChanged<String>? onShare;
   final String? initialBookId;
 
   @override
@@ -329,6 +331,14 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
       appBar: AppBar(
         title: const Text('Album'),
         automaticallyImplyLeading: false,
+        actions: [
+          if (book?.role == 'Sổ của tôi' && widget.onShare != null)
+            IconButton(
+              tooltip: 'Chia sẻ sổ',
+              icon: const Icon(Icons.ios_share_outlined),
+              onPressed: () => widget.onShare!(book!.id),
+            ),
+        ],
       ),
       bottomNavigationBar: JournalNavigation(
         index: 1,
