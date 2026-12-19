@@ -346,7 +346,7 @@ class CaptureFlash extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final elapsed = ((animation.value - .23) / .77).clamp(0.0, 1.0);
+    final elapsed = ((animation.value - .36) / .64).clamp(0.0, 1.0);
     final strength = 1 - Curves.easeOut.transform(elapsed);
     if (strength <= 0 || size.shortestSide < 8) return;
     final frame = RRect.fromRectAndRadius(

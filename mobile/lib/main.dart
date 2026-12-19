@@ -163,7 +163,7 @@ class _CapturePageState extends State<CapturePage>
   final _previewKey = GlobalKey();
   late final _flash = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 310),
+    duration: const Duration(milliseconds: 350),
     value: 1,
   );
   final _cloudKey = GlobalKey();
@@ -2293,29 +2293,34 @@ class _CapturePageState extends State<CapturePage>
             ),
           );
         },
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: paper,
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x4D341A3F),
-                blurRadius: 15,
-                offset: Offset(0, 5),
+        child: Image(
+          image: photo,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          frameBuilder: (context, child, frame, synchronouslyLoaded) {
+            if (frame == null && !synchronouslyLoaded)
+              return const SizedBox.shrink();
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: paper,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x4D341A3F),
+                    blurRadius: 15,
+                    offset: Offset(0, 5),
+                  ),
+                ],
               ),
-            ],
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(11),
-              child: Image(
-                image: photo,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const ColoredBox(color: lavender),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(13),
+                  child: child,
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
