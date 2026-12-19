@@ -1,17 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-const paper = Color(0xFFFFFBF3);
-const cream = Color(0xFFF5EFE3);
-const journalLine = Color(0xFFE5DAC7);
-const cameraCanvas = Color(0xFF151A16);
-const cameraTile = Color(0xFF242D25);
-const cameraGold = Color(0xFFF4D293);
-const cameraMuted = Color(0xFFB6BEB2);
-const ink = Color(0xFF27352B);
-const green = Color(0xFF355D46);
-const clay = Color(0xFF9D4837);
-const muted = Color(0xFF6C685D);
+const paper = Color(0xFFFFF8FC);
+const cream = Color(0xFFF5EBF7);
+const journalLine = Color(0xFFE7D7EB);
+const cameraCanvas = Color(0xFF231428);
+const cameraTile = Color(0xFF382440);
+const cameraGold = Color(0xFFFF9E5D);
+const cameraMuted = Color(0xFFD1BED7);
+const ink = Color(0xFF341A3F);
+const plum = Color(0xFF75428C);
+const clay = Color(0xFFA53C54);
+const muted = Color(0xFF705D79);
+
+const lavender = Color(0xFFE9D6F2);
+const driveLinked = Color(0xFF208353);
+
+const journalSystemUi = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.dark,
+  statusBarBrightness: Brightness.light,
+  systemNavigationBarColor: cream,
+  systemNavigationBarIconBrightness: Brightness.dark,
+);
 
 const cameraSystemUi = SystemUiOverlayStyle(
   statusBarColor: Colors.transparent,
@@ -42,10 +53,10 @@ ThemeData journalTheme() {
   final base = ThemeData(
     scaffoldBackgroundColor: cream,
     colorScheme: ColorScheme.fromSeed(
-      seedColor: green,
+      seedColor: plum,
       surface: paper,
       onSurface: ink,
-      primary: green,
+      primary: plum,
       onPrimary: paper,
       error: clay,
     ),
@@ -64,6 +75,7 @@ ThemeData journalTheme() {
       surfaceTintColor: Colors.transparent,
       titleTextStyle: journalTitle,
       centerTitle: false,
+      systemOverlayStyle: journalSystemUi,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
@@ -102,7 +114,7 @@ ThemeData journalTheme() {
       border: border,
       enabledBorder: border,
       focusedBorder: border.copyWith(
-        borderSide: const BorderSide(color: green, width: 2),
+        borderSide: const BorderSide(color: plum, width: 2),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
       labelStyle: const TextStyle(color: muted),
@@ -218,7 +230,7 @@ class JournalEmpty extends StatelessWidget {
               color: dark ? cameraTile : paper,
               borderRadius: BorderRadius.circular(18),
             ),
-            child: Icon(icon, color: dark ? cameraGold : green, size: 27),
+            child: Icon(icon, color: dark ? cameraGold : plum, size: 27),
           ),
           const SizedBox(height: 12),
           Text(
@@ -242,5 +254,36 @@ class JournalEmpty extends StatelessWidget {
         ],
       ),
     ),
+  );
+}
+
+class JournalNavigation extends StatelessWidget {
+  const JournalNavigation({
+    super.key,
+    required this.index,
+    required this.onSelect,
+  });
+
+  final int index;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) => NavigationBar(
+    height: 65,
+    backgroundColor: paper,
+    indicatorColor: lavender,
+    selectedIndex: index,
+    onDestinationSelected: onSelect,
+    destinations: const [
+      NavigationDestination(
+        icon: Icon(Icons.camera_alt_outlined),
+        label: 'Chụp',
+      ),
+      NavigationDestination(icon: Icon(Icons.photo_outlined), label: 'Album'),
+      NavigationDestination(
+        icon: Icon(Icons.settings_outlined),
+        label: 'Cài đặt',
+      ),
+    ],
   );
 }

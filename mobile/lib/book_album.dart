@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -26,6 +27,8 @@ class BookAlbumPage extends StatefulWidget {
     required this.projectUrl,
     required this.publishableKey,
     required this.userId,
+    this.onSettings,
+    this.initialBookId,
   });
 
   final List<AlbumBook> books;
@@ -33,6 +36,8 @@ class BookAlbumPage extends StatefulWidget {
   final String projectUrl;
   final String publishableKey;
   final String userId;
+  final VoidCallback? onSettings;
+  final String? initialBookId;
 
   @override
   State<BookAlbumPage> createState() => _BookAlbumPageState();
@@ -52,6 +57,12 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
   @override
   void initState() {
     super.initState();
+    _book =
+        widget.books
+            .where((book) => book.id == widget.initialBookId)
+            .firstOrNull ??
+        widget.books.firstOrNull;
+    if (_book case final book?) _photos = _loadTimeline(book.id);
     _auth = widget.client.auth.onAuthStateChange.listen((_) {
       if (mounted && widget.client.auth.currentUser?.id != widget.userId) {
         _thumbnails.clear();
@@ -71,10 +82,36 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
     });
   }
 
-  void _closeBook() => setState(() {
-    _book = null;
-    _photos = null;
-  });
+  Future<void> _chooseBook() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        top: false,
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * .65,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 18),
+                child: JournalHeading('Chọn sổ'),
+              ),
+              Expanded(
+                child: _bookList(
+                  onSelect: (book) {
+                    Navigator.pop(context);
+                    _openBook(book);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   void _checkAccount() {
     if (widget.client.auth.currentUser?.id != widget.userId) {
@@ -288,59 +325,81 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
   @override
   Widget build(BuildContext context) {
     final book = _book;
-    return PopScope<void>(
-      canPop: book == null,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped && _book != null) _closeBook();
-      },
-      child: Scaffold(
-        backgroundColor: cream,
-        appBar: AppBar(
-          leading: book == null ? null : BackButton(onPressed: _closeBook),
-          title: Text(
-            book?.title ?? 'Album',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        body: SafeArea(
-          top: false,
-          child: widget.client.auth.currentUser?.id != widget.userId
-              ? _albumMessage('Hãy đăng nhập lại để xem album.')
-              : book == null
-              ? _bookList()
-              : FutureBuilder<List<_AlbumFrame>>(
-                  key: ValueKey(book.id),
-                  future: _photos,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState != ConnectionState.done) {
-                      return const Center(
-                        child: CircularProgressIndicator(color: green),
-                      );
-                    }
-                    if (snapshot.hasError) {
-                      return _albumMessage(
-                        'Không tải được ảnh trong sổ.',
-                        retry: () => _openBook(book),
-                      );
-                    }
-                    final photos = snapshot.data ?? const <_AlbumFrame>[];
-                    if (photos.isEmpty) {
-                      return _albumMessage('Sổ này chưa có ảnh.');
-                    }
-                    return _AlbumGrid(
-                      photos: photos,
-                      loadThumbnail: _loadThumbnail,
-                      open: (index) => _showPhoto(book, photos, index),
-                    );
-                  },
-                ),
-        ),
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Album'),
+        automaticallyImplyLeading: false,
       ),
+      bottomNavigationBar: JournalNavigation(
+        index: 1,
+        onSelect: (index) {
+          if (index == 0) Navigator.maybePop(context);
+          if (index == 2) widget.onSettings?.call();
+        },
+      ),
+      body: widget.client.auth.currentUser?.id != widget.userId
+          ? _albumMessage('Hãy đăng nhập lại để xem album.')
+          : book == null
+          ? _bookList(onSelect: _openBook)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
+                  child: Material(
+                    color: paper,
+                    borderRadius: BorderRadius.circular(17),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.auto_stories_outlined,
+                        color: plum,
+                      ),
+                      title: Text(
+                        book.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      trailing: const Icon(Icons.keyboard_arrow_down_rounded),
+                      onTap: _chooseBook,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: FutureBuilder<List<_AlbumFrame>>(
+                    key: ValueKey(book.id),
+                    future: _photos,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return const Center(
+                          child: CircularProgressIndicator(color: plum),
+                        );
+                      }
+                      if (snapshot.hasError) {
+                        return _albumMessage(
+                          'Không tải được ảnh trong sổ.',
+                          retry: () => _openBook(book),
+                        );
+                      }
+                      final photos = snapshot.data ?? const <_AlbumFrame>[];
+                      if (photos.isEmpty) {
+                        return _albumMessage('Sổ này chưa có ảnh.');
+                      }
+                      return _AlbumGrid(
+                        photos: photos,
+                        loadThumbnail: _loadThumbnail,
+                        open: (index) => _showPhoto(book, photos, index),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
     );
   }
 
-  Widget _bookList() {
+  Widget _bookList({required ValueChanged<AlbumBook> onSelect}) {
     if (widget.books.isEmpty) {
       return _albumMessage(
         'Bạn chưa có sổ nào.',
@@ -355,14 +414,18 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
         .toList();
     return CustomScrollView(
       slivers: [
-        if (own.isNotEmpty) ..._bookSection('Sổ của tôi', own),
-        if (shared.isNotEmpty) ..._bookSection('Sổ được mời', shared),
+        if (own.isNotEmpty) ..._bookSection('Sổ của tôi', own, onSelect),
+        if (shared.isNotEmpty) ..._bookSection('Sổ được mời', shared, onSelect),
         const SliverToBoxAdapter(child: SizedBox(height: 20)),
       ],
     );
   }
 
-  List<Widget> _bookSection(String title, List<AlbumBook> books) => [
+  List<Widget> _bookSection(
+    String title,
+    List<AlbumBook> books,
+    ValueChanged<AlbumBook> onSelect,
+  ) => [
     SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
@@ -382,7 +445,9 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
     SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: 18),
       sliver: books.length == 1
-          ? SliverToBoxAdapter(child: _bookCard(books.single, wide: true))
+          ? SliverToBoxAdapter(
+              child: _bookCard(books.single, onSelect, wide: true),
+            )
           : SliverGrid.builder(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 230,
@@ -391,12 +456,17 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
                 mainAxisSpacing: 11,
               ),
               itemCount: books.length,
-              itemBuilder: (context, index) => _bookCard(books[index]),
+              itemBuilder: (context, index) =>
+                  _bookCard(books[index], onSelect),
             ),
     ),
   ];
 
-  Widget _bookCard(AlbumBook book, {bool wide = false}) {
+  Widget _bookCard(
+    AlbumBook book,
+    ValueChanged<AlbumBook> onSelect, {
+    bool wide = false,
+  }) {
     final cover = JournalBookCover(color: book.color, width: 50, height: 60);
     final label = Column(
       mainAxisSize: MainAxisSize.min,
@@ -430,7 +500,7 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _openBook(book),
+        onTap: () => onSelect(book),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: wide
@@ -439,7 +509,7 @@ class _BookAlbumPageState extends State<BookAlbumPage> {
                     cover,
                     const SizedBox(width: 14),
                     Expanded(child: label),
-                    const Icon(Icons.chevron_right_rounded, color: green),
+                    const Icon(Icons.chevron_right_rounded, color: plum),
                   ],
                 )
               : Column(
@@ -498,85 +568,128 @@ class _AlbumGrid extends StatelessWidget {
   final ValueChanged<int> open;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      const gap = 7.0;
-      final columns = (constraints.maxWidth / 115).floor().clamp(2, 6);
-      final rows = <({int first, int size, bool heading})>[];
-      for (var first = 0; first < photos.length;) {
-        final end = first + photos[first].count;
-        rows.add((first: first, size: 0, heading: true));
-        for (var start = first; start < end; start += columns) {
-          rows.add((
-            first: start,
-            size: (end - start).clamp(1, columns),
-            heading: false,
-          ));
-        }
-        first = end;
+  Widget build(BuildContext context) {
+    final rows = <({int start, int count, bool first, bool last})>[];
+    for (var start = 0; start < photos.length;) {
+      final end = start + photos[start].count;
+      for (var offset = start; offset < end; offset += 3) {
+        rows.add((
+          start: offset,
+          count: min(3, end - offset),
+          first: offset == start,
+          last: offset + 3 >= end,
+        ));
       }
-      return ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 22),
-        itemCount: rows.length,
-        itemBuilder: (context, rowIndex) {
-          final row = rows[rowIndex];
-          if (row.heading) {
-            final first = photos[row.first];
-            return Padding(
-              padding: EdgeInsets.fromLTRB(3, rowIndex == 0 ? 2 : 14, 3, 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        first.dateLabel,
-                        style: const TextStyle(
-                          color: ink,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
+      start = end;
+    }
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620),
+        child: ListView.builder(
+          padding: const EdgeInsets.fromLTRB(18, 2, 18, 22),
+          itemCount: rows.length,
+          itemBuilder: (context, index) {
+            final row = rows[index];
+            final day = photos[row.start];
+            final month = day.day.month.toString().padLeft(2, '0');
+            final date = day.day.day.toString().padLeft(2, '0');
+            return Stack(
+              children: [
+                Positioned(
+                  left: 5,
+                  top: index == 0 ? 13 : 0,
+                  bottom: index == rows.length - 1 ? 18 : 0,
+                  child: const ColoredBox(
+                    color: lavender,
+                    child: SizedBox(width: 2),
+                  ),
+                ),
+                if (row.first)
+                  const Positioned(
+                    top: 8,
+                    left: 0,
+                    child: Icon(Icons.circle, size: 12, color: plum),
+                  ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(20, 0, 0, row.last ? 19 : 7),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (row.first)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 9),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Semantics(
+                                  header: true,
+                                  label: day.dateLabel,
+                                  excludeSemantics: true,
+                                  child: Text(
+                                    '$date/$month',
+                                    style: const TextStyle(
+                                      color: ink,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 17,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${day.count} ảnh',
+                                style: const TextStyle(
+                                  color: muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                      AspectRatio(
+                        aspectRatio: row.count == 1 ? 1.65 : 1.62,
+                        child: row.count == 1
+                            ? _tile(row.start)
+                            : Row(
+                                children: [
+                                  Expanded(
+                                    flex: row.count == 3 ? 2 : 1,
+                                    child: _tile(row.start),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Expanded(
+                                    child: row.count == 2
+                                        ? _tile(row.start + 1)
+                                        : Column(
+                                            children: [
+                                              Expanded(
+                                                child: _tile(row.start + 1),
+                                              ),
+                                              const SizedBox(height: 7),
+                                              Expanded(
+                                                child: _tile(row.start + 2),
+                                              ),
+                                            ],
+                                          ),
+                                  ),
+                                ],
+                              ),
                       ),
-                    ),
+                    ],
                   ),
-                  Text(
-                    '${first.count} ảnh',
-                    style: const TextStyle(color: muted, fontSize: 12),
-                  ),
-                ],
-              ),
+                ),
+              ],
             );
-          }
-          return Padding(
-            padding: const EdgeInsets.only(bottom: gap),
-            child: Row(
-              children: List.generate(columns, (column) {
-                final index = row.first + column;
-                return Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      right: column == columns - 1 ? 0 : gap,
-                    ),
-                    child: AspectRatio(
-                      aspectRatio: 1,
-                      child: column < row.size
-                          ? _AlbumTile(
-                              key: ValueKey(photos[index].id),
-                              photo: photos[index],
-                              loadThumbnail: loadThumbnail,
-                              onTap: () => open(index),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ),
-                );
-              }),
-            ),
-          );
-        },
-      );
-    },
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _tile(int index) => _AlbumTile(
+    key: ValueKey(photos[index].id),
+    photo: photos[index],
+    loadThumbnail: loadThumbnail,
+    onTap: () => open(index),
   );
 }
 
@@ -606,7 +719,7 @@ class _AlbumTileState extends State<_AlbumTile> {
       fit: StackFit.expand,
       children: [
         ColoredBox(
-          color: const Color(0xFFE9E0D2),
+          color: lavender,
           child: FutureBuilder<Uint8List>(
             future: _thumbnail,
             builder: (context, snapshot) {
