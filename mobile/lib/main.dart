@@ -2298,8 +2298,9 @@ class _CapturePageState extends State<CapturePage>
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
           frameBuilder: (context, child, frame, synchronouslyLoaded) {
-            if (frame == null && !synchronouslyLoaded)
+            if (frame == null && !synchronouslyLoaded) {
               return const SizedBox.shrink();
+            }
             return DecoratedBox(
               decoration: BoxDecoration(
                 color: paper,
