@@ -2175,16 +2175,40 @@ class _CapturePageState extends State<CapturePage>
                             ],
                           ),
                         )
-                      else ...[
-                        Expanded(child: camera),
-                        const SizedBox(height: 8),
-                        Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 350),
-                            child: controls,
+                      else
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, space) {
+                              final frame = min(
+                                350.0,
+                                min(
+                                  space.maxWidth,
+                                  max(0.0, space.maxHeight - 172),
+                                ),
+                              );
+                              return Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    SizedBox(
+                                      height:
+                                          frame +
+                                          (destinationControl == null ? 0 : 56),
+                                      child: camera,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 350,
+                                      ),
+                                      child: controls,
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
                           ),
                         ),
-                      ],
                       const SizedBox(height: 8),
                     ],
                   ),
