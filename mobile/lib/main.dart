@@ -1510,13 +1510,34 @@ class _CapturePageState extends State<CapturePage>
                     ),
                   ),
                   const SizedBox(height: 8),
-                  SelectableText(
-                    code!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1,
+                  Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: SelectableText(
+                            code!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: copied ? 'Đã sao chép' : 'Sao chép mã mời',
+                          icon: Icon(
+                            copied ? Icons.check_rounded : Icons.copy_outlined,
+                            size: 20,
+                          ),
+                          onPressed: () async {
+                            await Clipboard.setData(ClipboardData(text: code!));
+                            if (context.mounted) update(() => copied = true);
+                          },
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1539,16 +1560,6 @@ class _CapturePageState extends State<CapturePage>
                           );
                         }
                       }
-                    },
-                  ),
-                  OutlinedButton.icon(
-                    icon: Icon(
-                      copied ? Icons.check_rounded : Icons.copy_outlined,
-                    ),
-                    label: Text(copied ? 'Đã sao chép' : 'Sao chép mã'),
-                    onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: code!));
-                      if (context.mounted) update(() => copied = true);
                     },
                   ),
                 ],
@@ -2001,13 +2012,20 @@ class _CapturePageState extends State<CapturePage>
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
                         IconButton(
-                          tooltip: 'Thư viện',
+                          tooltip: 'Chọn ảnh',
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size.square(56),
+                          ),
+                          iconSize: 30,
                           onPressed: canAdd ? _pickPhoto : null,
-                          icon: const Icon(Icons.image_outlined, size: 26),
+                          icon: const Icon(Icons.image_outlined),
                         ),
                         _shutter(canAdd && ready),
                         IconButton(
                           tooltip: 'Đổi camera',
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size.square(56),
+                          ),
                           onPressed: ready && !_capturing
                               ? () => unawaited(
                                   _initializeCamera(
@@ -2020,12 +2038,12 @@ class _CapturePageState extends State<CapturePage>
                                 )
                               : null,
                           icon: const SizedBox.square(
-                            dimension: 27,
+                            dimension: 31,
                             child: Stack(
                               alignment: Alignment.center,
                               children: [
-                                Icon(Icons.sync_rounded, size: 27),
-                                Icon(Icons.circle_outlined, size: 9),
+                                Icon(Icons.sync_rounded, size: 31),
+                                Icon(Icons.circle_outlined, size: 10),
                               ],
                             ),
                           ),
@@ -2346,8 +2364,8 @@ class _CapturePageState extends State<CapturePage>
             : null,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          width: 72,
-          height: 72,
+          width: 80,
+          height: 80,
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
@@ -2363,11 +2381,13 @@ class _CapturePageState extends State<CapturePage>
               border: Border.all(color: paper, width: 2),
             ),
             child: _capturing
-                ? const Padding(
-                    padding: EdgeInsets.all(19),
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: cameraGold,
+                ? const Center(
+                    child: SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: cameraGold,
+                      ),
                     ),
                   )
                 : null,
