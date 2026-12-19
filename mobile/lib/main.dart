@@ -143,7 +143,8 @@ class CapturePage extends StatefulWidget {
   State<CapturePage> createState() => _CapturePageState();
 }
 
-class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
+class _CapturePageState extends State<CapturePage>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   CameraController? _camera;
   int _cameraEpoch = 0;
   StreamSubscription<AuthState>? _authSubscription;
@@ -160,6 +161,11 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
   bool _driveTransferring = false;
   String? _selectedBookId;
   final _previewKey = GlobalKey();
+  late final _flash = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 310),
+    value: 1,
+  );
   final _cloudKey = GlobalKey();
   final _flights = <OverlayEntry>{};
 
@@ -898,6 +904,9 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
     }
     setState(() => _capturing = true);
     final capturedAt = DateTime.now();
+    if (fromGallery == null && !MediaQuery.disableAnimationsOf(context)) {
+      unawaited(_flash.forward(from: 0));
+    }
     try {
       final source = fromGallery ?? await _camera?.takePicture();
       if (source == null) throw StateError('Chưa nhận được ảnh.');
@@ -1896,43 +1905,49 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
               final landscape =
                   constraints.maxWidth > 540 && constraints.maxHeight < 480;
               final destinationControl = signedIn && writable
-                  ? Material(
-                      color: paper,
-                      borderRadius: BorderRadius.circular(20),
-                      clipBehavior: Clip.antiAlias,
-                      child: ListTile(
-                        dense: true,
-                        minTileHeight: 52,
-                        onTap: _capturing ? null : _chooseDestination,
-                        leading: const Icon(
-                          Icons.auto_stories_outlined,
-                          color: ink,
-                          size: 22,
-                        ),
-                        title: Text(
-                          destination?.title ?? 'Chọn sổ để lưu',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: ink,
-                            fontWeight: FontWeight.w700,
+                  ? OutlinedButton(
+                      onPressed: _capturing ? null : _chooseDestination,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: lavender,
+                        foregroundColor: ink,
+                        minimumSize: const Size(0, 44),
+                        side: BorderSide.none,
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              destination?.title ?? 'Chọn sổ để lưu',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
-                        ),
-                        trailing: const Icon(
-                          Icons.chevron_right_rounded,
-                          color: ink,
-                        ),
+                          const SizedBox(width: 8),
+                          const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 19,
+                          ),
+                        ],
                       ),
                     )
                   : null;
               final camera = LayoutBuilder(
                 builder: (context, space) {
-                  final reserve = destinationControl == null ? 0.0 : 65.0;
+                  final reserve = destinationControl == null ? 0.0 : 56.0;
                   final side = min(
                     350.0,
                     min(space.maxWidth, space.maxHeight - reserve),
                   );
-                  return Center(
+                  return Align(
+                    alignment: landscape
+                        ? Alignment.center
+                        : const Alignment(0, .28),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -1943,8 +1958,10 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                         ),
                         if (destinationControl != null) ...[
                           const SizedBox(height: 10),
-                          SizedBox(
-                            width: min(350.0, space.maxWidth),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: min(310.0, space.maxWidth),
+                            ),
                             child: destinationControl,
                           ),
                         ],
@@ -2086,9 +2103,9 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
                           if (sending)
                             const SizedBox.expand(
                               child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: plum,
-                                backgroundColor: lavender,
+                                strokeWidth: 2.8,
+                                color: Color(0xFF9748E4),
+                                backgroundColor: Color(0xFFE2C2F5),
                               ),
                             ),
                           Badge.count(
@@ -2223,21 +2240,30 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
           );
           final size =
               (dimension * (1 - shrink) + 66 * shrink) * (1 - travel * .75);
-          final point =
-              Offset.lerp(center, target, travel)! +
-              Offset(22 * sin(pi * travel), 0);
-          return Positioned(
-            left: point.dx - size / 2,
-            top: point.dy - size / 2,
-            width: size,
-            height: size,
+          final point = _flightPoint(center, target, travel);
+          return Positioned.fill(
             child: IgnorePointer(
               child: ExcludeSemantics(
-                child: Opacity(
-                  opacity: progress > .85
-                      ? ((1 - progress) / .15).clamp(0.0, 1.0)
-                      : 1,
-                  child: child,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (travel > .03)
+                      CustomPaint(
+                        painter: _CaptureTrail(center, target, travel),
+                      ),
+                    Positioned(
+                      left: point.dx - size / 2,
+                      top: point.dy - size / 2,
+                      width: size,
+                      height: size,
+                      child: Opacity(
+                        opacity: progress > .85
+                            ? ((1 - progress) / .15).clamp(0.0, 1.0)
+                            : 1,
+                        child: child,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2303,7 +2329,7 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
           child: DecoratedBox(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: enabled ? const Color(0xFFFF7835) : lavender,
+              color: enabled ? cameraGold : lavender,
               border: Border.all(color: paper, width: 2),
             ),
             child: _capturing
@@ -2323,46 +2349,52 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
 
   Widget _cameraView(bool ready) {
     final camera = _camera;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(27),
-      child: ColoredBox(
-        color: cameraTile,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (ready && camera != null)
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final portrait =
-                      MediaQuery.orientationOf(context) == Orientation.portrait;
-                  final ratio = portrait
-                      ? 1 / camera.value.aspectRatio
-                      : camera.value.aspectRatio;
-                  return FittedBox(
-                    fit: BoxFit.cover,
-                    child: SizedBox(
-                      width: 340,
-                      height: 340 / ratio,
-                      child: CameraPreview(camera),
-                    ),
-                  );
-                },
-              )
-            else if (_cameraLoading)
-              const Center(child: CircularProgressIndicator(color: cameraGold))
-            else
-              JournalEmpty(
-                icon: Icons.camera_alt_outlined,
-                title: 'Camera chưa sẵn sàng',
-                detail: _error,
-                dark: true,
-                action: TextButton(
-                  onPressed: () => unawaited(_initializeCamera()),
-                  style: TextButton.styleFrom(foregroundColor: cameraGold),
-                  child: const Text('Mở lại camera'),
+    return CustomPaint(
+      foregroundPainter: CaptureFlash(_flash),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(27),
+        child: ColoredBox(
+          color: cameraTile,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (ready && camera != null)
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final portrait =
+                        MediaQuery.orientationOf(context) ==
+                        Orientation.portrait;
+                    final ratio = portrait
+                        ? 1 / camera.value.aspectRatio
+                        : camera.value.aspectRatio;
+                    return FittedBox(
+                      fit: BoxFit.cover,
+                      child: SizedBox(
+                        width: 340,
+                        height: 340 / ratio,
+                        child: CameraPreview(camera),
+                      ),
+                    );
+                  },
+                )
+              else if (_cameraLoading)
+                const Center(
+                  child: CircularProgressIndicator(color: cameraGold),
+                )
+              else
+                JournalEmpty(
+                  icon: Icons.camera_alt_outlined,
+                  title: 'Camera chưa sẵn sàng',
+                  detail: _error,
+                  dark: true,
+                  action: TextButton(
+                    onPressed: () => unawaited(_initializeCamera()),
+                    style: TextButton.styleFrom(foregroundColor: cameraGold),
+                    child: const Text('Mở lại camera'),
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -2391,9 +2423,40 @@ class _CapturePageState extends State<CapturePage> with WidgetsBindingObserver {
       flight.dispose();
     }
     _flights.clear();
+    _flash.dispose();
     _queueChanges.dispose();
     unawaited(_authSubscription?.cancel());
     unawaited(_camera?.dispose());
     super.dispose();
   }
+}
+
+Offset _flightPoint(Offset start, Offset end, double fraction) =>
+    Offset.lerp(start, end, fraction)! + Offset(22 * sin(pi * fraction), 0);
+
+class _CaptureTrail extends CustomPainter {
+  const _CaptureTrail(this.start, this.end, this.progress);
+
+  final Offset start;
+  final Offset end;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final brush = Paint();
+    final count = ((start - end).distance / 12).round().clamp(7, 36).toInt();
+    for (var i = 1; i < count; i++) {
+      final fraction = i / count;
+      final behind = progress - fraction;
+      if (behind <= 0 || behind > .57) continue;
+      brush.color = Colors.white.withValues(alpha: .95 - behind * 1.3);
+      canvas.drawCircle(_flightPoint(start, end, fraction), 2.3, brush);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CaptureTrail oldDelegate) =>
+      oldDelegate.start != start ||
+      oldDelegate.end != end ||
+      oldDelegate.progress != progress;
 }

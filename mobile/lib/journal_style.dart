@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsRole;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -267,23 +269,111 @@ class JournalNavigation extends StatelessWidget {
   final int index;
   final ValueChanged<int> onSelect;
 
+  static const destinations = [
+    (icon: Icons.camera_alt_outlined, label: 'Chụp'),
+    (icon: Icons.image_outlined, label: 'Album'),
+    (icon: Icons.settings_outlined, label: 'Cài đặt'),
+  ];
+
   @override
-  Widget build(BuildContext context) => NavigationBar(
-    height: 65,
-    backgroundColor: paper,
-    indicatorColor: lavender,
-    selectedIndex: index,
-    onDestinationSelected: onSelect,
-    destinations: const [
-      NavigationDestination(
-        icon: Icon(Icons.camera_alt_outlined),
-        label: 'Chụp',
+  Widget build(BuildContext context) => ColoredBox(
+    color: const Color(0xFFFBF1FC),
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+        child: Semantics(
+          role: SemanticsRole.tabBar,
+          child: Row(
+            children: [
+              for (final (position, destination) in destinations.indexed)
+                Expanded(
+                  child: Semantics(
+                    role: SemanticsRole.tab,
+                    selected: position == index,
+                    label: destination.label,
+                    onTap: () => onSelect(position),
+                    child: ExcludeSemantics(
+                      child: Material(
+                        color: position == index
+                            ? lavender
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(24),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => onSelect(position),
+                          child: ExcludeSemantics(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(destination.icon, color: ink, size: 23),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    destination.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: ink,
+                                      fontSize: 13,
+                                      fontWeight: position == index
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
-      NavigationDestination(icon: Icon(Icons.photo_outlined), label: 'Album'),
-      NavigationDestination(
-        icon: Icon(Icons.settings_outlined),
-        label: 'Cài đặt',
-      ),
-    ],
+    ),
   );
+}
+
+class CaptureFlash extends CustomPainter {
+  CaptureFlash(this.animation) : super(repaint: animation);
+
+  final Animation<double> animation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final strength = 1 - Curves.easeOut.transform(animation.value);
+    if (strength <= 0 || size.shortestSide < 8) return;
+    final frame = RRect.fromRectAndRadius(
+      (Offset.zero & size).deflate(2),
+      const Radius.circular(24),
+    );
+    canvas.drawRRect(
+      frame,
+      Paint()..color = Colors.white.withValues(alpha: .19 * strength),
+    );
+    canvas.drawRRect(
+      frame,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 10
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5)
+        ..color = Colors.white.withValues(alpha: .95 * strength),
+    );
+    canvas.drawRRect(
+      frame,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = Colors.white.withValues(alpha: strength),
+    );
+  }
+
+  @override
+  bool shouldRepaint(CaptureFlash oldDelegate) =>
+      oldDelegate.animation != animation;
 }
