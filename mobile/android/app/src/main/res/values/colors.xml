@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="journal_launch_background">#151A16</color>
+    <color name="journal_launch_background">#F5EDF8</color>
+    <color name="journal_icon_background">#E9D6F2</color>
 </resources>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Journal cover -->
+    <path android:fillColor="#341A3F"
+        android:pathData="M42,27 H71 C76,27 79,31 79,36 V39 C81,41 81,43 81,47 V72 C81,79 77,82 71,82 H39 C33,82 29,78 29,73 V41 C29,33 34,27 42,27 Z" />
+    <!-- Paper along the top and spine -->
+    <path android:fillColor="#FFF8FC"
+        android:pathData="M42,31 H71 C74,31 76,33 76,36 V38 H40 C34,40 33,36 36,34 C38,32 40,31 42,31 Z M34,44 L37,45 V77 C35,77 34,75 34,72 Z" />
+    <!-- Camera lens -->
+    <path android:fillColor="#FF9E5D" android:fillType="evenOdd"
+        android:pathData="M58,47 A13,13 0,1 1,58,73 A13,13 0,1 1,58,47 Z M58,51 A9,9 0,1 1,58,69 A9,9 0,1 1,58,51 Z" />
+    <path android:fillColor="#FFF8FC"
+        android:pathData="M62,54 A2.5,2.5 0,1 1,62,59 A2.5,2.5 0,1 1,62,54 Z" />
+</vector>
