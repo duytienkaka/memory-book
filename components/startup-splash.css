@@ -1,0 +1,47 @@
+.skn-startup {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  background: #f5edf8;
+  pointer-events: none;
+  animation: skn-startup-exit 660ms ease-in-out both;
+}
+
+.skn-startup-camera {
+  display: grid;
+  width: 110px;
+  height: 110px;
+  place-items: center;
+  border-radius: 33px;
+  background: #e9d6f2;
+  color: #341a3f;
+  animation: skn-startup-camera-in 660ms ease-out both;
+}
+
+.skn-startup-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, #fff9f3 0%, #ffe6d4 28%, #fff9f3 74%);
+  animation: skn-startup-flash-once 660ms linear both;
+}
+
+@keyframes skn-startup-exit {
+  0%, 71% { opacity: 1; visibility: visible; }
+  100% { opacity: 0; visibility: hidden; }
+}
+
+@keyframes skn-startup-camera-in {
+  0% { opacity: 0; transform: scale(.94); }
+  47%, 100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes skn-startup-flash-once {
+  0%, 50%, 76%, 100% { opacity: 0; }
+  58% { opacity: .45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skn-startup { display: none; }
+}

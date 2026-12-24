@@ -2,7 +2,7 @@
 <resources>
     <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowSplashScreenBackground">@color/journal_launch_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
         <item name="android:windowBackground">@color/journal_launch_background</item>
         <item name="android:statusBarColor">@color/journal_launch_background</item>
         <item name="android:navigationBarColor">@color/journal_launch_background</item>

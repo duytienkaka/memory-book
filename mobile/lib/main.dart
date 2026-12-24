@@ -22,6 +22,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'auth_page.dart';
 import 'book_album.dart';
 import 'journal_style.dart';
+import 'startup_splash.dart';
 
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -63,7 +64,7 @@ class MemoryBookApp extends StatelessWidget {
     title: 'Sổ Kỷ Niệm',
     debugShowCheckedModeBanner: false,
     theme: journalTheme(),
-    home: const CapturePage(),
+    home: const StartupSplash(child: CapturePage()),
   );
 }
 
