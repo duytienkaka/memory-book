@@ -1,8 +1,9 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { IphoneJournal, iphoneLoginReturn } from "./iphone-journal";
+import { IphoneJournal } from "./iphone-journal";
 import { Journal } from "./journal";
+import { iphoneLoginReturn } from "../lib/auth-navigation";
 
 const listen = () => () => {};
 

@@ -780,7 +780,6 @@ export function Journal() {
   };
   const allowed = ready && (!cloud || user);
   const signedOut = Boolean(cloud && !user);
-  const signInLabel = signingIn ? "Đang mở Google…" : "Đăng nhập";
   function renderSpread(page: Entry, position: number, outgoing: boolean) {
     const theme = isEntryTheme(page.theme) ? page.theme : null;
     const currentDraft = !outgoing && stickerDraft?.pageId === page.id ? stickerDraft.decoration : undefined;
@@ -854,8 +853,7 @@ export function Journal() {
           <UserRound size={17} aria-hidden="true" />
           <span className="account-email">{accountEmail}</span>
           <span className="account-nickname">{accountEmail.split("@")[0]}</span>
-        </button> : hasCloud && <button className={cloud ? "button primary" : "button quiet"}
-          disabled={signingIn} onClick={() => void googleLogin()}>{signInLabel}</button>}
+        </button> : hasCloud && <a className={cloud ? "button primary" : "button quiet"} href="/dang-nhap">Đăng nhập</a>}
       </div>
     </header>
 
@@ -988,9 +986,9 @@ export function Journal() {
             <h1>Sổ ảnh<br />của bạn.</h1>
             <p>Xếp ảnh và ghi chú theo ngày. Mở lại từng trang hoặc mời người thân cùng góp ảnh.</p>
             <div className="welcome-actions">
-              <button className="button primary" disabled={signingIn} onClick={() => void googleLogin()}>{signingIn ? signInLabel : "Đăng nhập với Google"} <ArrowRight size={18} /></button>
+              <a className="button primary" href="/dang-nhap">Đăng nhập <ArrowRight size={18} /></a>
               <a className="button outline" href="/?local=1">Xem sổ mẫu <BookOpen size={17} /></a>
-              <button className="button quiet" type="button" disabled={signingIn} onClick={() => void googleLogin(false)}>Chỉ đăng nhập</button>
+              <a className="button quiet" href="/dang-ky">Đăng ký</a>
             </div>
             <a className="welcome-privacy" href="/quyen-rieng-tu">Quyền riêng tư</a>
           </div>

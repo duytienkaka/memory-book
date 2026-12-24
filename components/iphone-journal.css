@@ -51,7 +51,7 @@
   display: inline-flex; justify-content: center; align-items: center; gap: 8px;
   padding: 8px 14px; border: 1px solid transparent; border-radius: 15px;
 }
-.iphone-app .iphone-primary { color: white; background: #6f3d84; font-weight: 700; }
+.iphone-app .iphone-primary { min-height: 44px; color: white; background: #6f3d84; font-weight: 700; text-decoration: none; }
 .iphone-secondary { border-color: var(--ip-border); background: var(--ip-paper); }
 .iphone-capture { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 .iphone-camera-frame {

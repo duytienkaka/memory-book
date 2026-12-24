@@ -4,12 +4,12 @@ import { BookOpen, Camera, Check, Cloud, Images, LogIn, RotateCcw } from "lucide
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { cloud, cloudBooks, signInWithGoogle } from "../lib/cloud";
+import { iphoneLoginReturn } from "../lib/auth-navigation";
 import { imageTypes, registerGoogleDrive, uploadBookPhoto } from "../lib/drive";
 import { dateLabel, localDay, type Book } from "../lib/model";
 import { IphoneAlbum, IphoneBookPicker } from "./iphone-album";
 import "./iphone-journal.css";
 
-export const iphoneLoginReturn = "sokyniem.iphone.login";
 const fileLimit = 25 * 1024 * 1024;
 const jpeg = "image/jpeg";
 
@@ -170,9 +170,10 @@ export function IphoneJournal() {
         <Camera size={37} aria-hidden="true" />
         <h2>Chụp kỷ niệm</h2>
         <p>Dùng tài khoản Google bạn dùng trên web hoặc Android để mở sổ của mình.</p>
-        <button type="button" className="iphone-primary" onClick={() => void signIn(false)} disabled={authBusy}>
-          <LogIn size={19} aria-hidden="true" /> Đăng nhập Google
-        </button>
+        <a href="/dang-nhap?from=iphone" className="iphone-primary">
+          <LogIn size={19} aria-hidden="true" /> Đăng nhập
+        </a>
+        <a href="/dang-ky?from=iphone">Tạo tài khoản</a>
       </section>
       : <IphoneWorkspace key={user.id} user={user} waitForDrive={() => {
         const pending = registration.current;

@@ -19,6 +19,7 @@ import 'package:share_plus/share_plus.dart' hide XFile;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'auth_page.dart';
 import 'book_album.dart';
 import 'journal_style.dart';
 
@@ -502,6 +503,41 @@ class _CapturePageState extends State<CapturePage>
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
+  Future<void> _openAuth({bool register = false}) async {
+    final client = _client;
+    if (client == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AuthPage(
+          client: client,
+          initialRegistration: register,
+          openGoogle: () => _startGoogle(client, withDrive: false),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startGoogle(
+    SupabaseClient client, {
+    required bool withDrive,
+  }) async {
+    final email = _user?.email;
+    final launched = await client.auth.signInWithOAuth(
+      OAuthProvider.google,
+      redirectTo: callbackUrl,
+      authScreenLaunchMode: LaunchMode.externalApplication,
+      scopes: withDrive ? googleDriveScope : null,
+      queryParams: withDrive
+          ? {
+              'access_type': 'offline',
+              'prompt': 'consent select_account',
+              'login_hint': ?email,
+            }
+          : {'prompt': 'select_account'},
+    );
+    if (!launched) throw StateError('Không mở được đăng nhập Google.');
+  }
+
   Future<void> _signIn({bool withDrive = true}) async {
     final client = _client;
     if (client == null) return;
@@ -510,20 +546,7 @@ class _CapturePageState extends State<CapturePage>
       _error = null;
     });
     try {
-      final email = _user?.email;
-      await client.auth.signInWithOAuth(
-        OAuthProvider.google,
-        redirectTo: callbackUrl,
-        authScreenLaunchMode: LaunchMode.externalApplication,
-        scopes: withDrive ? googleDriveScope : null,
-        queryParams: withDrive
-            ? {
-                'access_type': 'offline',
-                'prompt': 'consent select_account',
-                'login_hint': ?email,
-              }
-            : {'prompt': 'select_account'},
-      );
+      await _startGoogle(client, withDrive: withDrive);
     } catch (error) {
       if (mounted) {
         setState(() => _error = 'Không mở được đăng nhập Google: $error');
@@ -1990,21 +2013,21 @@ class _CapturePageState extends State<CapturePage>
                           ? (_creatingBook || _booksBusy
                                 ? null
                                 : _createBookSheet)
-                          : (_authBusy ? null : _signIn),
+                          : (_authBusy ? null : _openAuth),
                       child: Text(
                         signedIn
                             ? (_booksBusy
                                   ? 'Đang tải sổ…'
                                   : 'Tạo sổ để lưu ảnh')
-                            : 'Đăng nhập với Google',
+                            : 'Đăng nhập',
                       ),
                     ),
                   if (!signedIn && _client != null)
                     TextButton(
                       onPressed: _authBusy
                           ? null
-                          : () => unawaited(_signIn(withDrive: false)),
-                      child: const Text('Chỉ đăng nhập'),
+                          : () => unawaited(_openAuth(register: true)),
+                      child: const Text('Đăng ký'),
                     )
                   else ...[
                     const SizedBox(height: 8),
