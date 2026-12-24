@@ -1,5 +1,5 @@
-import { Journal } from "../components/journal";
+import { HomeExperience } from "../components/home-experience";
 
 export default function Home() {
-  return <Journal />;
+  return <HomeExperience />;
 }

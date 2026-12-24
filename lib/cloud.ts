@@ -1,5 +1,5 @@
 import { createClient, type User } from "@supabase/supabase-js";
-import { entryDecoration, isBookCoverColor, isEntryTheme, type Book, type BookCoverColor, type BookMember, type Entry, type EntryDecoration, type Invitation, type Role } from "./model";
+import { entryDecoration, isBookCoverColor, isEntryTheme, type Book, type BookCoverColor, type BookMember, type Entry, type EntryDecoration, type Invitation, type Photo, type Role } from "./model";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -46,6 +46,13 @@ export async function cloudBooks(user: User): Promise<Book[]> {
   }));
 }
 
+function orderedPhotos(items: { id: string; path: string; sort_order: number | null; added_at: string }[]): Photo[] {
+  return items.sort((a, b) =>
+    (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity) ||
+    a.added_at.localeCompare(b.added_at) || a.id.localeCompare(b.id))
+    .map(photo => ({ id: photo.id, url: photo.path }));
+}
+
 export async function cloudEntries(bookId: string): Promise<Entry[]> {
   const { data, error } = await database().from("entries")
     .select("id,day,note,theme,decoration,entry_photos(id,path,added_at,sort_order)").eq("book_id", bookId).order("day");
@@ -54,10 +61,7 @@ export async function cloudEntries(bookId: string): Promise<Entry[]> {
     id: entry.id, day: entry.day, note: entry.note,
     theme: isEntryTheme(entry.theme) ? entry.theme : null,
     decoration: entryDecoration(isEntryTheme(entry.theme) ? entry.theme : null, entry.decoration),
-    photos: entry.entry_photos.sort((a, b) =>
-      (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity) ||
-      a.added_at.localeCompare(b.added_at) || a.id.localeCompare(b.id))
-      .map((photo) => ({ id: photo.id, url: photo.path })),
+    photos: orderedPhotos(entry.entry_photos),
   }));
 }
 
@@ -65,6 +69,15 @@ export async function signedPhoto(path: string) {
   const { data, error } = await database().storage.from("journal-photos").createSignedUrl(path, 300);
   if (error) throw error;
   return data.signedUrl;
+}
+
+export async function cloudPhotoDays(bookId: string, from: number, size: number, signal: AbortSignal) {
+  const { data, error } = await database().from("entries")
+    .select("id,day,entry_photos!inner(id,path,added_at,sort_order)")
+    .eq("book_id", bookId).order("day", { ascending: false }).order("id")
+    .range(from, from + size - 1).abortSignal(signal);
+  if (error) throw error;
+  return data.map(entry => ({ id: entry.id as string, day: entry.day as string, photos: orderedPhotos(entry.entry_photos) }));
 }
 
 export async function createCloudBook(title: string, description: string) {

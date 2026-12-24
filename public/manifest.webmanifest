@@ -1,0 +1,16 @@
+{
+  "id": "/iphone",
+  "name": "Sổ Kỷ Niệm",
+  "short_name": "Sổ Kỷ Niệm",
+  "lang": "vi",
+  "description": "Chụp và lưu ảnh kỷ niệm theo ngày.",
+  "start_url": "/iphone",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5edf8",
+  "theme_color": "#f5edf8",
+  "icons": [
+    { "src": "/iphone/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/iphone/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -73,7 +73,7 @@ async function request(url: string, account: string, options: RequestInit = {}) 
   return response;
 }
 
-async function bookDriveRequest(body: BodyInit, type: string, query = "", activeSession?: AuthSession) {
+async function bookDriveRequest(body: BodyInit, type: string, query = "", activeSession?: AuthSession, signal?: AbortSignal) {
   const session = activeSession ?? (await cloud?.auth.getSession())?.data.session;
   if (!session) throw new Error("Hãy đăng nhập lại.");
   const response = await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL + "/functions/v1/drive" + query, {
@@ -84,7 +84,7 @@ async function bookDriveRequest(body: BodyInit, type: string, query = "", active
       "Content-Type": type,
     },
     body,
-    signal: type === "application/json" ? AbortSignal.timeout(45_000) : undefined,
+    signal: signal ?? (type === "application/json" ? AbortSignal.timeout(45_000) : undefined),
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new Error(result?.error ?? "Chưa gửi được ảnh. Hãy thử lại.");
@@ -116,18 +116,22 @@ export async function bookDriveFolder(bookId: string) {
   return (data?.name as string | undefined) ?? null;
 }
 
-export async function uploadBookPhoto(bookId: string, day: string, id: string, file: File): Promise<string> {
-  const query = new URLSearchParams({ action: "upload", stage: "1", book: bookId, day, id });
-  const result = await bookDriveRequest(file, file.type, "?" + query);
+export async function uploadBookPhoto(bookId: string, day: string, id: string, file: File, mode: "stage" | "save" = "stage"): Promise<string> {
+  const query = new URLSearchParams({ action: "upload", book: bookId, day, id });
+  if (mode === "stage") query.set("stage", "1");
+  const result = await bookDriveRequest(file, file.type, "?" + query, undefined,
+    mode === "save" ? AbortSignal.timeout(120_000) : undefined);
+  if (typeof result?.photoId !== "string") throw new Error("Chưa xác nhận được ảnh đã lưu. Hãy thử lại.");
   return result.photoId;
 }
 
-export async function driveImage(photoId: string, path: string) {
+export async function driveImage(photoId: string, path: string, thumbnail = false, signal?: AbortSignal) {
   let blob: Blob;
   if (cloud) {
     const { data } = await cloud.auth.getSession();
     if (!data.session) throw new Error("Hãy đăng nhập lại.");
-    const response = await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL + "/functions/v1/drive", {
+    const query = thumbnail ? "?" + new URLSearchParams({ action: "photo", photo: photoId, size: "thumbnail" }) : "";
+    const response = await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL + "/functions/v1/drive" + query, {
       method: "POST",
       headers: {
         Authorization: "Bearer " + data.session.access_token,
@@ -135,6 +139,7 @@ export async function driveImage(photoId: string, path: string) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ photoId }),
+      signal,
     });
     if (!response.ok) throw new Error("Ảnh Drive không khả dụng.");
     blob = await response.blob();

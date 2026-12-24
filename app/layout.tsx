@@ -13,6 +13,9 @@ export const metadata: Metadata = {
   title: "Sổ Kỷ Niệm",
   verification: { google: "6gXQWA7qufVtVWr76Xm-GuNkWM_2BGsqiNO-ixTq_PU" },
   description: "Lưu ảnh và ghi chú theo ngày trong cuốn sổ của bạn.",
+  manifest: "/manifest.webmanifest",
+  icons: { apple: [{ url: "/iphone/icon-180.png", sizes: "180x180" }] },
+  appleWebApp: { capable: true, title: "Sổ Kỷ Niệm", statusBarStyle: "black-translucent" },
   other: { "page-type": "software", "site-kind": "software" },
 };
 
