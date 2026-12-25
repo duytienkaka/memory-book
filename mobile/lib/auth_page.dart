@@ -10,11 +10,13 @@ class AuthPage extends StatefulWidget {
     super.key,
     required this.client,
     required this.openGoogle,
+    required this.emailRedirectTo,
     this.initialRegistration = false,
   });
 
   final SupabaseClient client;
   final Future<void> Function() openGoogle;
+  final String emailRedirectTo;
   final bool initialRegistration;
 
   @override
@@ -74,7 +76,7 @@ class _AuthPageState extends State<AuthPage> {
         final result = await widget.client.auth.signUp(
           email: email,
           password: _password.text,
-          emailRedirectTo: 'https://sokyniem.pages.dev',
+          emailRedirectTo: widget.emailRedirectTo,
         );
         if (mounted && result.session == null) {
           _password.clear();

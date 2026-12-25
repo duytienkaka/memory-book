@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:iphone": "npm run build && node scripts/build-iphone.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

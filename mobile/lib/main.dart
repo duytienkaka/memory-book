@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -22,11 +23,13 @@ import 'package:url_launcher/url_launcher.dart';
 import 'auth_page.dart';
 import 'book_album.dart';
 import 'journal_style.dart';
+import 'photo_platform.dart';
 import 'startup_splash.dart';
 
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 const callbackUrl = 'sokyniem://auth/callback';
+String get webCallbackUrl => '${Uri.base.origin}/iphone-app/';
 const queueStorageKey = 'sokyniem.photo-queue.v1';
 const googleDriveScope = 'https://www.googleapis.com/auth/drive.file';
 
@@ -63,7 +66,9 @@ class MemoryBookApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Sổ Kỷ Niệm',
     debugShowCheckedModeBanner: false,
-    theme: journalTheme(),
+    theme: kIsWeb
+        ? journalTheme().copyWith(platform: TargetPlatform.android)
+        : journalTheme(),
     home: const StartupSplash(child: CapturePage()),
   );
 }
@@ -513,6 +518,9 @@ class _CapturePageState extends State<CapturePage>
           client: client,
           initialRegistration: register,
           openGoogle: () => _startGoogle(client, withDrive: false),
+          emailRedirectTo: kIsWeb
+              ? webCallbackUrl
+              : 'https://sokyniem.pages.dev',
         ),
       ),
     );
@@ -525,7 +533,7 @@ class _CapturePageState extends State<CapturePage>
     final email = _user?.email;
     final launched = await client.auth.signInWithOAuth(
       OAuthProvider.google,
-      redirectTo: callbackUrl,
+      redirectTo: kIsWeb ? webCallbackUrl : callbackUrl,
       authScreenLaunchMode: LaunchMode.externalApplication,
       scopes: withDrive ? googleDriveScope : null,
       queryParams: withDrive
@@ -935,24 +943,25 @@ class _CapturePageState extends State<CapturePage>
       final source = fromGallery ?? await _camera?.takePicture();
       if (source == null) throw StateError('Chưa nhận được ảnh.');
       if (!mounted || _user?.id != user.id) return;
-      final folder = await getApplicationDocumentsDirectory();
       final id = capturedAt.microsecondsSinceEpoch.toString();
-      final savedPath = path.join(
-        folder.path,
-        'capture-$id${path.extension(source.path).isEmpty ? '.jpg' : path.extension(source.path)}',
-      );
-      await File(source.path).copy(savedPath);
+      final uploadId = _uploadId();
+      final savedPath = await saveQueuedPhoto(source, uploadId);
       final item = QueuedPhoto(
         id: id,
         filePath: savedPath,
         bookId: book.id,
         capturedAt: capturedAt,
-        uploadId: _uploadId(),
+        uploadId: uploadId,
         userId: user.id,
       );
-      await _changeQueue((photos) => [...photos, item]);
+      try {
+        await _changeQueue((photos) => [...photos, item]);
+      } catch (_) {
+        await deleteQueuedPhoto(savedPath).catchError((Object _) {});
+        rethrow;
+      }
       if (!mounted || _user?.id != user.id) return;
-      if (fromGallery == null) _animateCapture(source);
+      if (fromGallery == null) unawaited(_animateCapture(savedPath));
       _scheduleUpload(item);
       try {
         await _preferences?.setString(
@@ -969,10 +978,10 @@ class _CapturePageState extends State<CapturePage>
     }
   }
 
-  Future<void> _pickPhoto() async {
+  Future<void> _pickPhoto({ImageSource source = ImageSource.gallery}) async {
     try {
       final photo = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
+        source: source,
         imageQuality: 94,
       );
       if (photo != null) await _capture(fromGallery: photo);
@@ -1094,7 +1103,7 @@ class _CapturePageState extends State<CapturePage>
     if (session == null) return 'Hãy đăng nhập lại.';
     final client = http.Client();
     try {
-      final file = File(photo.filePath);
+      final file = await openQueuedPhoto(photo.filePath);
       final type = switch (path.extension(photo.filePath).toLowerCase()) {
         '.png' => 'image/png',
         '.webp' => 'image/webp',
@@ -1124,7 +1133,7 @@ class _CapturePageState extends State<CapturePage>
       // and local file errors both leave the queue entry available for retry.
       final results = await Future.wait([
         sending.then(http.Response.fromStream),
-        file.openRead().pipe(request.sink),
+        file.openRead().cast<List<int>>().pipe(request.sink),
       ], eagerError: true).timeout(const Duration(minutes: 2));
       if (mounted) setState(() => _driveTransferring = false);
       final response = results.first as http.Response;
@@ -1140,9 +1149,9 @@ class _CapturePageState extends State<CapturePage>
             photos.where((item) => item.uploadId != photo.uploadId).toList(),
       );
       try {
-        await file.delete();
-      } on FileSystemException {
-        /* Android can clear it later. */
+        await deleteQueuedPhoto(photo.filePath);
+      } catch (_) {
+        /* Removal of the local copy does not undo a successful upload. */
       }
       return null;
     } catch (_) {
@@ -1172,6 +1181,10 @@ class _CapturePageState extends State<CapturePage>
   }
 
   Future<void> _checkForRelease({bool manual = false}) async {
+    if (kIsWeb) {
+      if (manual) reloadWebApp();
+      return;
+    }
     try {
       final response = await http
           .get(
@@ -1824,20 +1837,9 @@ class _CapturePageState extends State<CapturePage>
                                 borderRadius: BorderRadius.circular(15),
                               ),
                               tileColor: cream,
-                              leading: ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: Image.file(
-                                  File(photo.filePath),
-                                  width: 52,
-                                  height: 52,
-                                  cacheWidth: 140,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => const SizedBox(
-                                    width: 52,
-                                    height: 52,
-                                    child: Icon(Icons.broken_image_outlined),
-                                  ),
-                                ),
+                              leading: _QueuedThumbnail(
+                                key: ValueKey(photo.uploadId),
+                                filePath: photo.filePath,
                               ),
                               title: Text(
                                 book?.title ?? 'Sổ đã chọn',
@@ -2044,7 +2046,14 @@ class _CapturePageState extends State<CapturePage>
                           onPressed: canAdd ? _pickPhoto : null,
                           icon: const Icon(Icons.image_outlined),
                         ),
-                        _shutter(canAdd && ready),
+                        _shutter(
+                          canAdd && (ready || kIsWeb && !_cameraLoading),
+                          onCapture: ready
+                              ? () => unawaited(_capture())
+                              : () => unawaited(
+                                  _pickPhoto(source: ImageSource.camera),
+                                ),
+                        ),
                         IconButton(
                           tooltip: 'Đổi camera',
                           style: IconButton.styleFrom(
@@ -2263,8 +2272,15 @@ class _CapturePageState extends State<CapturePage>
     );
   }
 
-  void _animateCapture(XFile source) {
+  Future<void> _animateCapture(String savedPath) async {
     if (MediaQuery.disableAnimationsOf(context)) return;
+    final ImageProvider photo;
+    try {
+      photo = ResizeImage(await queuedPhotoImage(savedPath), width: 360);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
     final overlay = Overlay.of(context);
     final container = overlay.context.findRenderObject();
     final preview = _previewKey.currentContext?.findRenderObject();
@@ -2285,7 +2301,6 @@ class _CapturePageState extends State<CapturePage>
       ancestor: container,
     );
     final dimension = preview.size.shortestSide;
-    final photo = ResizeImage(FileImage(File(source.path)), width: 360);
     late final OverlayEntry entry;
     entry = OverlayEntry(
       builder: (context) => TweenAnimationBuilder<double>(
@@ -2371,7 +2386,7 @@ class _CapturePageState extends State<CapturePage>
     overlay.insert(entry);
   }
 
-  Widget _shutter(bool enabled) => Semantics(
+  Widget _shutter(bool enabled, {required VoidCallback onCapture}) => Semantics(
     label: 'Chụp ảnh',
     button: true,
     enabled: enabled,
@@ -2383,7 +2398,7 @@ class _CapturePageState extends State<CapturePage>
         onTap: enabled
             ? () {
                 unawaited(HapticFeedback.lightImpact());
-                unawaited(_capture());
+                onCapture();
               }
             : null,
         child: AnimatedContainer(
@@ -2507,6 +2522,45 @@ class _CapturePageState extends State<CapturePage>
 
 Offset _flightPoint(Offset start, Offset end, double fraction) =>
     Offset.lerp(start, end, fraction)! + Offset(22 * sin(pi * fraction), 0);
+
+class _QueuedThumbnail extends StatefulWidget {
+  const _QueuedThumbnail({super.key, required this.filePath});
+
+  final String filePath;
+
+  @override
+  State<_QueuedThumbnail> createState() => _QueuedThumbnailState();
+}
+
+class _QueuedThumbnailState extends State<_QueuedThumbnail> {
+  late final _image = queuedPhotoImage(widget.filePath);
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(10),
+    child: SizedBox.square(
+      dimension: 52,
+      child: FutureBuilder<ImageProvider>(
+        future: _image,
+        builder: (context, snapshot) {
+          if (snapshot.data case final photo?) {
+            return Image(
+              image: ResizeImage(photo, width: 140),
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) =>
+                  const Icon(Icons.broken_image_outlined),
+            );
+          }
+          return Icon(
+            snapshot.hasError
+                ? Icons.broken_image_outlined
+                : Icons.photo_outlined,
+          );
+        },
+      ),
+    ),
+  );
+}
 
 class _CaptureTrail extends CustomPainter {
   const _CaptureTrail(this.start, this.end, this.progress);

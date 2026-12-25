@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { IphoneJournal } from "./iphone-journal";
+import { IphoneEntry } from "./iphone-entry";
 import { Journal } from "./journal";
 import { iphoneLoginReturn } from "../lib/auth-navigation";
 
@@ -17,5 +17,5 @@ function useIphoneHome() {
 }
 
 export function HomeExperience() {
-  return useIphoneHome() ? <IphoneJournal /> : <Journal />;
+  return useIphoneHome() ? <IphoneEntry /> : <Journal />;
 }

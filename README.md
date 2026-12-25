@@ -127,6 +127,10 @@ Sau khi chủ sổ đăng nhập Google và cấp quyền Drive, ứng dụng t�
 
 6. Chạy `npm run build`. Khi triển khai bản tĩnh lên Cloudflare Pages, dùng thư mục đầu ra `out` và khai báo các biến môi trường công khai trong phần cấu hình build.
 
+Để triển khai kèm bản iPhone, cài Flutter rồi chạy `npm run build:iphone`.
+Lệnh này đóng gói cùng giao diện Flutter của Android vào `out/iphone-app`.
+Trang `/iphone` sẽ mở giao diện đó khi bản Flutter có trong gói triển khai.
+
 Sau khi cấu hình, thử đăng nhập, tạo sổ, thêm ảnh và kiểm tra quyền xem/chỉnh sửa bằng các tài khoản riêng. SMTP mặc định của Supabase có giới hạn gửi email cho một số địa chỉ. Cần cấu hình SMTP riêng nếu muốn gửi thư xác thực rộng hơn.
 
 ## 🎨 Thiết kế và ảnh minh họa
