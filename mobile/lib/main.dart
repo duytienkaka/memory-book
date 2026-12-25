@@ -924,7 +924,7 @@ class _CapturePageState extends State<CapturePage>
     }
   }
 
-  Future<void> _capture({XFile? fromGallery}) async {
+  Future<void> _capture({XFile? pickedPhoto, bool cropToFrame = true}) async {
     final user = _user;
     final book = _destination;
     if (user == null ||
@@ -936,16 +936,26 @@ class _CapturePageState extends State<CapturePage>
     }
     setState(() => _capturing = true);
     final capturedAt = DateTime.now();
-    if (fromGallery == null && !MediaQuery.disableAnimationsOf(context)) {
+    final camera = _camera;
+    if (pickedPhoto == null && !MediaQuery.disableAnimationsOf(context)) {
       unawaited(_flash.forward(from: 0));
     }
     try {
-      final source = fromGallery ?? await _camera?.takePicture();
+      final source = pickedPhoto ?? await camera?.takePicture();
       if (source == null) throw StateError('Chưa nhận được ảnh.');
       if (!mounted || _user?.id != user.id) return;
       final id = capturedAt.microsecondsSinceEpoch.toString();
       final uploadId = _uploadId();
-      final savedPath = await saveQueuedPhoto(source, uploadId);
+      final savedPath = await saveQueuedPhoto(
+        source,
+        uploadId,
+        cropToFrame: cropToFrame,
+        mirror:
+            !kIsWeb &&
+            Platform.isAndroid &&
+            pickedPhoto == null &&
+            camera?.description.lensDirection == CameraLensDirection.front,
+      );
       final item = QueuedPhoto(
         id: id,
         filePath: savedPath,
@@ -961,7 +971,7 @@ class _CapturePageState extends State<CapturePage>
         rethrow;
       }
       if (!mounted || _user?.id != user.id) return;
-      if (fromGallery == null) unawaited(_animateCapture(savedPath));
+      if (cropToFrame) unawaited(_animateCapture(savedPath));
       _scheduleUpload(item);
       try {
         await _preferences?.setString(
@@ -984,7 +994,12 @@ class _CapturePageState extends State<CapturePage>
         source: source,
         imageQuality: 94,
       );
-      if (photo != null) await _capture(fromGallery: photo);
+      if (photo != null) {
+        await _capture(
+          pickedPhoto: photo,
+          cropToFrame: source == ImageSource.camera,
+        );
+      }
     } catch (_) {
       _toast('Không mở được thư viện ảnh.');
     }
@@ -2448,24 +2463,27 @@ class _CapturePageState extends State<CapturePage>
             fit: StackFit.expand,
             children: [
               if (ready && camera != null)
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final portrait =
-                        MediaQuery.orientationOf(context) ==
-                        Orientation.portrait;
-                    final ratio = portrait
-                        ? 1 / camera.value.aspectRatio
-                        : camera.value.aspectRatio;
-                    return FittedBox(
-                      fit: BoxFit.cover,
-                      child: SizedBox(
-                        width: 340,
-                        height: 340 / ratio,
-                        child: CameraPreview(camera),
-                      ),
-                    );
-                  },
-                )
+                if (kIsWeb)
+                  camera.buildPreview()
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final portrait =
+                          MediaQuery.orientationOf(context) ==
+                          Orientation.portrait;
+                      final ratio = portrait
+                          ? 1 / camera.value.aspectRatio
+                          : camera.value.aspectRatio;
+                      return FittedBox(
+                        fit: BoxFit.cover,
+                        child: SizedBox(
+                          width: 340,
+                          height: 340 / ratio,
+                          child: CameraPreview(camera),
+                        ),
+                      );
+                    },
+                  )
               else if (_cameraLoading)
                 const Center(
                   child: CircularProgressIndicator(color: cameraGold),

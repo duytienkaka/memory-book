@@ -31,19 +31,25 @@
     });
   }
 
-  async function toJpeg(bytes, type) {
+  async function toJpeg(bytes, type, cropToFrame) {
     const image = new Image();
     const url = URL.createObjectURL(new Blob([bytes], { type }));
     try {
       image.src = url;
       await image.decode();
-      const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+      const side = Math.min(image.naturalWidth, image.naturalHeight);
+      const width = cropToFrame ? side : image.naturalWidth;
+      const height = cropToFrame ? side : image.naturalHeight;
+      const scale = Math.min(1, 1600 / Math.max(width, height));
       const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      canvas.getContext("2d").drawImage(
+        image, Math.floor((image.naturalWidth - width) / 2), Math.floor((image.naturalHeight - height) / 2),
+        width, height, 0, 0, canvas.width, canvas.height,
+      );
       return await new Promise((resolve, reject) => {
-        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Không đọc được ảnh.")), "image/jpeg", .9);
+        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Không đọc được ảnh.")), "image/jpeg", cropToFrame ? .94 : .9);
       });
     } finally {
       URL.revokeObjectURL(url);
@@ -51,12 +57,12 @@
   }
 
   globalThis.sknPhotoStore = {
-    async put(key, bytes) {
+    async put(key, bytes, cropToFrame) {
       const extension = key.slice(key.lastIndexOf("."));
       const type = types[extension];
       let photo = new Blob([bytes], { type });
-      if (!type || photo.size > 25 * 1024 * 1024) {
-        photo = await toJpeg(bytes, type || ([".heic", ".heif"].includes(extension) ? "image/" + extension.slice(1) : ""));
+      if (cropToFrame || !type || photo.size > 25 * 1024 * 1024) {
+        photo = await toJpeg(bytes, type || ([".heic", ".heif"].includes(extension) ? "image/" + extension.slice(1) : ""), cropToFrame);
         key = key.slice(0, key.lastIndexOf(".")) + ".jpg";
       }
       await store("readwrite", photos => photos.put(photo, key));

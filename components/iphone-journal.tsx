@@ -5,12 +5,11 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { cloud, cloudBooks, signInWithGoogle } from "../lib/cloud";
 import { iphoneLoginReturn } from "../lib/auth-navigation";
-import { imageTypes, registerGoogleDrive, uploadBookPhoto } from "../lib/drive";
+import { registerGoogleDrive, uploadBookPhoto } from "../lib/drive";
 import { dateLabel, localDay, type Book } from "../lib/model";
 import { IphoneAlbum, IphoneBookPicker } from "./iphone-album";
 import "./iphone-journal.css";
 
-const fileLimit = 25 * 1024 * 1024;
 const jpeg = "image/jpeg";
 
 type Capture = { file: File; day: string; id: string };
@@ -18,24 +17,21 @@ type Tab = "capture" | "album";
 
 function stillImage(source: CanvasImageSource, width: number, height: number) {
   const canvas = document.createElement("canvas");
-  const scale = Math.min(1, 1600 / Math.max(width, height));
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
+  const side = Math.min(width, height);
+  canvas.width = canvas.height = Math.min(1600, side);
   const context = canvas.getContext("2d");
   if (!context || !width || !height) throw new Error("Camera chưa sẵn sàng.");
-  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  context.drawImage(source, Math.floor((width - side) / 2), Math.floor((height - side) / 2),
+    side, side, 0, 0, canvas.width, canvas.height);
   return new Promise<File>((resolve, reject) => {
     canvas.toBlob(blob => {
       if (!blob) return reject(new Error("Chưa tạo được ảnh. Hãy chụp lại."));
       resolve(new File([blob], "ky-niem.jpg", { type: jpeg }));
-    }, jpeg, .9);
+    }, jpeg, .94);
   });
 }
 
 async function preparePhoto(file: File) {
-  if (file.size > 0 && file.size <= fileLimit && imageTypes.split(",").includes(file.type)) {
-    return file;
-  }
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
