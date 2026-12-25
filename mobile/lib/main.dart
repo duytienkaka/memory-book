@@ -20,6 +20,7 @@ import 'package:share_plus/share_plus.dart' hide XFile;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'app_update_sheet.dart';
 import 'auth_page.dart';
 import 'book_album.dart';
 import 'journal_style.dart';
@@ -175,6 +176,8 @@ class _CapturePageState extends State<CapturePage>
   );
   final _cloudKey = GlobalKey();
   final _flights = <OverlayEntry>{};
+  final _availableUpdate = ValueNotifier<AppUpdateOffer?>(null);
+  bool _checkingRelease = false;
 
   MemoryBook? get _destination {
     final id =
@@ -865,15 +868,28 @@ class _CapturePageState extends State<CapturePage>
                             endIndent: 16,
                             color: journalLine,
                           ),
-                          ListTile(
-                            leading: const Icon(
-                              Icons.system_update_alt_rounded,
+                          ValueListenableBuilder<AppUpdateOffer?>(
+                            valueListenable: _availableUpdate,
+                            builder: (context, offer, _) => ListTile(
+                              leading: const Icon(
+                                Icons.system_update_alt_rounded,
+                              ),
+                              title: const Text('Cập nhật ứng dụng'),
+                              subtitle: Text(
+                                offer == null
+                                    ? 'Phiên bản ${info.version}'
+                                    : 'Đã có phiên bản v${offer.version}',
+                                style: offer == null
+                                    ? null
+                                    : const TextStyle(
+                                        color: plum,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded),
+                              onTap: () =>
+                                  unawaited(_checkForRelease(manual: true)),
                             ),
-                            title: const Text('Cập nhật ứng dụng'),
-                            subtitle: Text('Phiên bản ${info.version}'),
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: () =>
-                                unawaited(_checkForRelease(manual: true)),
                           ),
                         ],
                       ),
@@ -1200,6 +1216,11 @@ class _CapturePageState extends State<CapturePage>
       if (manual) reloadWebApp();
       return;
     }
+    if (_checkingRelease) {
+      if (manual) _toast('Đang kiểm tra bản cập nhật…');
+      return;
+    }
+    _checkingRelease = true;
     try {
       final response = await http
           .get(
@@ -1210,115 +1231,106 @@ class _CapturePageState extends State<CapturePage>
             headers: const {'Accept': 'application/vnd.github+json'},
           )
           .timeout(const Duration(seconds: 8));
-      if (response.statusCode != 200) return;
+      if (response.statusCode != 200) {
+        throw StateError('Không lấy được thông tin bản phát hành.');
+      }
       final release = jsonDecode(response.body) as Map<String, dynamic>;
       final tag = release['tag_name'] as String?;
-      if (tag == null) return;
+      if (tag == null) throw StateError('Bản phát hành thiếu phiên bản.');
       final installed = (await PackageInfo.fromPlatform()).version;
-      if (_compareVersions(tag, installed) <= 0 || !mounted) {
-        if (manual && mounted) _toast('Bạn đang dùng phiên bản mới nhất.');
+      if (!mounted) return;
+      if (_compareVersions(tag, installed) <= 0) {
+        _availableUpdate.value = null;
+        if (manual) _toast('Bạn đang dùng phiên bản mới nhất.');
         return;
       }
+
+      final isAndroid = Platform.isAndroid;
       final assets = (release['assets'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>();
       final apk = assets
           .where((asset) => (asset['name'] as String? ?? '').endsWith('.apk'))
           .firstOrNull;
-      final destination = Platform.isAndroid
-          ? Uri.tryParse(apk?['browser_download_url'] as String? ?? '')
-          : Uri.tryParse(release['html_url'] as String? ?? '');
-      if (destination == null || !destination.hasScheme) return;
-      if (!mounted) return;
-      await Future<void>.delayed(const Duration(milliseconds: 700));
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          backgroundColor: paper,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(26),
-          ),
-          icon: const Icon(Icons.system_update_alt_rounded, color: plum),
-          title: const Text('Có bản cập nhật mới'),
-          content: Text(
-            Platform.isAndroid
-                ? 'Phiên bản $tag đã sẵn sàng. App sẽ tải APK rồi mở trình cài đặt Android.'
-                : 'Phiên bản $tag đã sẵn sàng. Mở trang phát hành để cập nhật ứng dụng.',
-            style: const TextStyle(height: 1.5),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Để sau'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(context);
-                if (Platform.isAndroid) {
-                  unawaited(_downloadAndInstall(destination, tag));
-                } else {
-                  unawaited(
-                    launchUrl(
-                      destination,
-                      mode: LaunchMode.externalApplication,
-                    ),
-                  );
-                }
-              },
-              child: Text(Platform.isAndroid ? 'Tải và cài đặt' : 'Mở bản mới'),
-            ),
-          ],
-        ),
+      final apkUrl = apk?['browser_download_url'];
+      final releaseUrl = isAndroid ? apkUrl : release['html_url'];
+      final destination = releaseUrl is String
+          ? Uri.tryParse(releaseUrl)
+          : null;
+      if (destination == null || destination.scheme != 'https') {
+        throw StateError('Bản cập nhật chưa có đường dẫn tải.');
+      }
+      final apkSize = apk?['size'];
+      final offer = AppUpdateOffer(
+        installed: installed,
+        version: tag.replaceFirst(RegExp(r'^(android-)?[vV]'), ''),
+        destination: destination,
+        size: isAndroid && apkSize is int && apkSize > 0 ? apkSize : null,
       );
+      _availableUpdate.value = offer;
+      if (!manual) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        if (!mounted ||
+            _capturing ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+      }
+
+      if (isAndroid) {
+        await showModalBottomSheet<void>(
+          context: context,
+          useSafeArea: true,
+          isScrollControlled: true,
+          isDismissible: false,
+          enableDrag: false,
+          showDragHandle: false,
+          constraints: const BoxConstraints(maxWidth: 500),
+          builder: (context) => AppUpdateSheet(
+            offer: offer,
+            download: (report) => _downloadUpdate(offer.destination, report),
+            install: (path) async {
+              final result = await OpenFilex.open(path);
+              if (result.type != ResultType.done) {
+                throw StateError(result.message);
+              }
+            },
+          ),
+        );
+      } else {
+        final open = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Có bản cập nhật mới'),
+            content: Text('Phiên bản v${offer.version} đã sẵn sàng.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Để sau'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Mở bản mới'),
+              ),
+            ],
+          ),
+        );
+        if (open == true) {
+          await launchUrl(destination, mode: LaunchMode.externalApplication);
+        }
+      }
     } catch (_) {
       if (manual && mounted) {
         _toast('Chưa kiểm tra được cập nhật. Thử lại sau.');
       }
+    } finally {
+      _checkingRelease = false;
     }
   }
 
-  Future<void> _downloadAndInstall(Uri source, String version) async {
-    final progress = ValueNotifier<double?>(null);
-    final rootNavigator = Navigator.of(context, rootNavigator: true);
-    final progressDialog = showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        return ValueListenableBuilder<double?>(
-          valueListenable: progress,
-          builder: (context, value, _) => AlertDialog(
-            backgroundColor: paper,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LinearProgressIndicator(
-                  value: value,
-                  color: plum,
-                  minHeight: 5,
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  value == null
-                      ? 'Đang tải bản $version…'
-                      : 'Đang tải bản $version… ${(value * 100).round()}%',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: ink,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+  Future<String> _downloadUpdate(Uri source, UpdateProgress report) async {
     final client = http.Client();
     IOSink? sink;
+    File? apk;
     try {
       final request = http.Request('GET', source);
       request.headers['Accept'] = 'application/octet-stream';
@@ -1329,38 +1341,39 @@ class _CapturePageState extends State<CapturePage>
         throw HttpException('Tải APK thất bại (${response.statusCode}).');
       }
       final directory = await getTemporaryDirectory();
-      final apk = File(path.join(directory.path, 'sokyniem-update.apk'));
+      apk = File(path.join(directory.path, 'sokyniem-update.apk'));
       sink = apk.openWrite();
-      final total = response.contentLength ?? 0;
+      final total = response.contentLength;
       var received = 0;
+      var lastReported = 0;
       await for (final chunk in response.stream.timeout(
         const Duration(seconds: 60),
       )) {
         sink.add(chunk);
         received += chunk.length;
-        if (total > 0) progress.value = received / total;
+        if (received - lastReported >= 128 * 1024) {
+          report(received, total);
+          lastReported = received;
+        }
       }
       await sink.flush();
       await sink.close();
       sink = null;
-      if (received == 0 || !await apk.exists()) {
-        throw const FileSystemException('APK tải về rỗng.');
+      if (received == 0 || (total != null && received != total)) {
+        throw const FileSystemException('APK tải về chưa hoàn chỉnh.');
       }
-      if (rootNavigator.mounted) rootNavigator.pop();
-      await progressDialog;
-      if (!mounted) return;
-      final result = await OpenFilex.open(apk.path);
-      if (result.type != ResultType.done) {
-        throw StateError(result.message);
-      }
-      _toast('Android sẽ yêu cầu bạn xác nhận cài đặt bản cập nhật.');
+      report(received, total);
+      return apk.path;
     } catch (_) {
-      await sink?.close();
-      if (rootNavigator.mounted) rootNavigator.pop();
-      if (mounted) _toast('Chưa tải hoặc mở được APK. Hãy thử lại sau.');
+      try {
+        await sink?.close();
+        if (apk != null && await apk.exists()) await apk.delete();
+      } catch (_) {
+        // Cleaning up a partial APK does not replace the download error.
+      }
+      rethrow;
     } finally {
       client.close();
-      progress.dispose();
     }
   }
 
@@ -2531,6 +2544,7 @@ class _CapturePageState extends State<CapturePage>
     }
     _flights.clear();
     _flash.dispose();
+    _availableUpdate.dispose();
     _queueChanges.dispose();
     unawaited(_authSubscription?.cancel());
     unawaited(_camera?.dispose());
