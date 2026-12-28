@@ -84,6 +84,12 @@ Các công nghệ này cho phép xây dựng trải nghiệm web tương tác, l
 
 Khi chưa khai báo cấu hình Supabase, ứng dụng mở chế độ minh họa. Chế độ này hỗ trợ tạo sổ, ghi chú và thử lời mời bằng mã mẫu `MINHAN26`. Dữ liệu chỉ nằm trong trình duyệt hiện tại.
 
+### ✅ Thử nhanh chế độ minh họa
+
+1. Khi chưa cấu hình Supabase, tạo một cuốn sổ rồi thêm ảnh và ghi chú cho một ngày kỷ niệm.
+2. Dùng mã mẫu `MINHAN26` để thử luồng lời mời.
+3. Tải lại trang trong cùng trình duyệt để kiểm tra dữ liệu minh họa vẫn còn.
+
 Kiểm tra kiểu TypeScript và tạo bản build bằng các lệnh sau.
 
 ```bash
